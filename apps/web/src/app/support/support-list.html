@@ -1,0 +1,78 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Destek</h1>
+    <div class="head-actions">
+      @if (canViewAll()) { <a class="btn btn-ghost" routerLink="/destek/islemler">Destek işlemleri</a> }
+      <a class="btn btn-primary" routerLink="/destek/yeni">Yeni talep</a>
+    </div>
+    <p class="page-sub">Sorun ve önerilerinizi yazın, destek ekibi buradan yanıtlar.</p>
+  </header>
+
+  <section class="glass-card sp-filters" aria-label="Filtreler">
+    @if (canViewAll()) {
+      <div class="seg-control" role="radiogroup" aria-label="Kapsam">
+        <button type="button" role="radio" [attr.aria-checked]="state().scope === 'own'" (click)="go({ scope: 'own' })">Benim taleplerim</button>
+        <button type="button" role="radio" [attr.aria-checked]="state().scope === 'all'" (click)="go({ scope: 'all' })">Tüm talepler</button>
+      </div>
+    }
+    <div class="seg-control" role="radiogroup" aria-label="Durum">
+      <button type="button" role="radio" [attr.aria-checked]="!state().status" (click)="go({ status: undefined })">Tümü</button>
+      @for (s of statuses; track s) {
+        <button type="button" role="radio" [attr.aria-checked]="state().status === s" (click)="go({ status: s })">{{ info[s].label }}</button>
+      }
+    </div>
+  </section>
+
+  @if (error(); as e) {
+    <div class="alert alert-error" role="alert"><span>{{ e }}</span><button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button></div>
+  }
+
+  @if (!loaded() && loading()) {
+    <div class="glass-card skeleton" role="status" aria-busy="true"><span class="sr-only">Talepler yükleniyor.</span>
+      @for (i of skeleton; track i) { <div class="skeleton-row"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }</div>
+  } @else if (loaded() && items().length === 0) {
+    <div class="glass-card"><div class="empty-state">
+      @if (state().status) {
+        <p class="empty-title">Bu durumda talep yok.</p>
+        <button type="button" class="btn btn-ghost" (click)="go({ status: undefined })">Filtreyi temizle</button>
+      } @else if (state().scope === 'all') {
+        <p class="empty-title">Şirkette henüz destek talebi yok.</p>
+      } @else {
+        <p class="empty-title">Henüz destek talebiniz yok.</p>
+        <p>Bir sorunla karşılaşırsanız veya sorunuz olursa bize yazın.</p>
+        <a class="btn btn-ghost" routerLink="/destek/yeni">Yeni talep</a>
+      }
+    </div></div>
+  } @else if (loaded()) {
+    <div class="glass-card table-card fit" [class.is-stale]="loading()" [attr.aria-busy]="loading()"><div class="table-wrap">
+      <table class="grid cards sp-list">
+        <caption class="sr-only">Destek talepleri</caption>
+        <thead><tr><th scope="col">No</th><th scope="col">Konu</th><th scope="col">Durum</th><th scope="col">Öncelik</th><th scope="col">Son hareket</th></tr></thead>
+        <tbody>
+          @for (r of items(); track r.supportRequestId) {
+            <tr>
+              <td data-l="No" class="num">#{{ r.number }}</td>
+              <td data-l="Konu">
+                <a class="row-title" [class.sp-bold]="r.status === 'WAITING_ON_CUSTOMER'" [routerLink]="['/destek', r.supportRequestId]">{{ r.title }}</a>
+                @if (unseen(r)) { <span class="sp-dot" aria-hidden="true"></span><span class="sr-only"> yeni hareket</span> }
+                <div class="muted">{{ categoryLabels[r.category] }} · {{ r.isOwn ? 'Siz' : r.requesterDisplayName }}</div>
+              </td>
+              <td data-l="Durum"><span [class]="'badge ' + badge(r.status)">{{ label(r.status) }}</span></td>
+              <td data-l="Öncelik">@if (r.priority === 'HIGH') { <span class="badge badge-err">Yüksek</span> }</td>
+              <td data-l="Son hareket"><span [attr.title]="when(r.updatedAt)">{{ ago(r.updatedAt) }}</span><span class="sr-only"> ({{ when(r.updatedAt) }})</span></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (totalPages() > 1) {
+      <nav class="pager" aria-label="Sayfalama">
+        <span class="muted pager-count" role="status">{{ totalCount() }} talep</span>
+        <button type="button" class="btn" [disabled]="state().page <= 1" (click)="goPage(state().page - 1)">Önceki</button>
+        <span>Sayfa {{ state().page }} / {{ totalPages() }}</span>
+        <button type="button" class="btn" [disabled]="state().page >= totalPages()" (click)="goPage(state().page + 1)">Sonraki</button>
+      </nav>
+    }
+    </div>
+  }
+</main>

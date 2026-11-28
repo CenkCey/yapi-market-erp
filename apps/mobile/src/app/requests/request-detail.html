@@ -1,0 +1,98 @@
+<header class="hdr">
+  @if (cancelOpen()) {
+    <button type="button" class="bk" [disabled]="busy()" (click)="cancelOpen.set(false)"><svg icon="back"></svg><span>Vazgeç</span></button>
+    <h1>Talebi iptal et</h1>
+  } @else {
+    <a class="bk" routerLink="/talepler" aria-label="Geri: Talepler"><svg icon="back"></svg><span>Talepler</span></a>
+    <span class="spacer"></span>
+    @if (editable()) {
+      <button type="button" class="hact danger" aria-label="Talebi iptal et" [disabled]="busy() || offline()" (click)="cancelOpen.set(true)">İptal</button>
+    }
+    @if (req()) {
+      <button type="button" class="hact refresh icon" aria-label="Yenile" [disabled]="busy()" (click)="load()"><svg icon="refresh"></svg></button>
+    }
+  }
+</header>
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="pull($event)"><ion-refresher-content></ion-refresher-content></ion-refresher>
+  <main class="screen">
+    @if (notFound()) {
+      <p class="banner banner-warn" role="status"><svg icon="info"></svg><span>Talep bulunamadı.</span></p>
+      <a class="btn2" routerLink="/talepler">Taleplere dön</a>
+    } @else if (loading() && !req()) {
+      <div role="status" aria-label="Talep yükleniyor" class="list"><span class="skel" style="height: 6rem"></span></div>
+    } @else {
+      @if (loadError(); as e) {
+        <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ e.message }}</span></p>
+        @if (canRetry(e.kind)) { <button type="button" class="btn2" (click)="load()"><svg icon="refresh"></svg>Tekrar dene</button> }
+        @else { <a class="btn2" routerLink="/ana">Ana sayfaya dön</a> }
+      }
+      @if (notice(); as n) {
+        <p [class]="'banner ' + n.cls" [attr.role]="n.cls === 'banner-error' ? 'alert' : 'status'">{{ n.text }}</p>
+      }
+      @if (req(); as r) {
+        @let fr = r.unit.allowsFractionalQuantity;
+        @let tone = statusTone(r.status);
+        @if (cancelOpen()) {
+          <div>
+            <p class="s24 b">{{ r.productFamilyName }}</p>
+            <p class="s17 muted">{{ formatQty(r.quantity, fr) }} {{ r.unit.name }} · {{ statusText(r.status) }}</p>
+          </div>
+          <p class="banner banner-warn"><svg icon="warn"></svg><span>Talep iptal edilir; depo hazırlamaz. Geri alınamaz.</span></p>
+          <div role="group" aria-label="İptal onayı">
+            <label class="lbl" for="reason">İptal nedeni (zorunlu)</label>
+            <input class="inp-text" id="reason" maxlength="500" enterkeyhint="done" [value]="reason()" (input)="reason.set($any($event.target).value); reasonError.set(null)"
+              [attr.aria-invalid]="reasonError() ? 'true' : null" [attr.aria-describedby]="reasonError() ? 'reason-err' : 'reason-count'" />
+            <p id="reason-count" class="s17 muted">{{ reason().length }} / 500</p>
+            @if (reasonError(); as fe) { <p id="reason-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ fe }}</span></p> }
+          </div>
+          <button type="button" class="btn2 dangerfill auto" [disabled]="busy() || offline()" (click)="confirmCancel()"><svg icon="x"></svg>Evet, iptal et</button>
+        } @else {
+          <article class="card" aria-label="Talep" style="display: flex; flex-direction: column; gap: 8px">
+            <span [class]="'st ' + tone[0]"><svg [icon]="tone[1]"></svg>{{ statusText(r.status) }}</span>
+            <div>
+              <h1 class="s24 b">{{ r.productFamilyName }}</h1>
+              <p class="s17 muted">SKU: <span class="mono">{{ r.sku }}</span> · No <span class="mono">{{ r.variantId }}</span></p>
+            </div>
+            <dl class="details">
+              <dt>Şu anki miktar</dt><dd class="mono">{{ formatQty(r.quantity, fr) }} {{ r.unit.name }}</dd>
+              <dt>Tetik</dt><dd>Rafta {{ formatQty(r.shelfQuantityAtTrigger, fr) }}, asgari {{ formatQty(r.shelfMinimumAtTrigger, fr) }}</dd>
+              @if (r.status === 'PARTIALLY_SHIPPED') {
+                <dt>Gönderilen</dt><dd>{{ formatQty(r.shipped, fr) }} / {{ formatQty(r.quantity, fr) }}</dd>
+              }
+            </dl>
+          </article>
+          @if (editable()) {
+            <!-- cancel lives in the header, away from the primary (device review item 1) -->
+          } @else if (locked()) {
+            <p class="banner banner-info" role="status"><svg icon="lock"></svg><span>
+              @if (r.status === 'PREPARING') { Depo hazırlamaya başladı. Miktar değiştirilemez. }
+              @else if (!canWrite()) { Bu talebi değiştirme yetkiniz yok. }
+              @else { Talebin durumu: {{ statusText(r.status) }}; miktar değiştirilemez. }
+            </span></p>
+          }
+        }
+      }
+    }
+  </main>
+</ion-content>
+@if (req(); as r) {
+  @if (editable() && !cancelOpen()) {
+    <div class="foot" role="group" aria-label="Miktarı düzenle">
+      <div class="ro" [class.err]="qtyError()">
+        <div class="ro-top">
+          <label for="qty">Yeni miktar</label>
+          <span class="st2 info" aria-live="polite">@if (delta(); as d) {<svg icon="diff"></svg>Değişiklik {{ d }} }</span>
+        </div>
+        <div class="ro-val">
+          <input class="ro-in" id="qty" inputmode="none" autocomplete="off" placeholder="—" [value]="draft()" (input)="setDraft($any($event.target).value)" [disabled]="busy()"
+            (keydown.enter)="save()" [attr.aria-invalid]="qtyError() ? 'true' : null" [attr.aria-describedby]="'qty-unit' + (qtyError() ? ' qty-err' : '')" />
+          <span class="u" id="qty-unit">{{ r.unit.name }}</span>
+        </div>
+        @if (qtyError(); as fe) { <p id="qty-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ fe }}</span></p> }
+      </div>
+      <app-keypad [value]="draft()" [fraction]="r.unit.allowsFractionalQuantity" [maxLength]="13" [disabled]="busy()" (valueChange)="setDraft($event)"
+        [actionLabel]="busy() ? 'Kaydediliyor…' : 'Kaydet'" [actionValue]="busy() ? null : draft()" actionIcon="check" [actionDisabled]="busy() || offline()" (action)="save()" />
+    </div>
+  }
+}

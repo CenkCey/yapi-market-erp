@@ -1,0 +1,38 @@
+<main id="main">
+  <a class="back-link" routerLink="/destek">← Taleplere dön</a>
+  <header class="page-head">
+    <h1>Destek işlemleri</h1>
+    <p class="page-sub">Destek taleplerinde yapılan işlemler. Mesaj içerikleri bu listede yoktur.</p>
+  </header>
+
+  @if (!allowed()) {
+    <div class="alert alert-info" role="status">Bu sayfa için yetkiniz yok.</div>
+  } @else {
+    <p class="sr-only" role="status">{{ announce() }}</p>
+    @if (error(); as e) { <div class="alert alert-error" role="alert"><span>{{ e }}</span><button type="button" class="btn btn-text" (click)="load(false)">Tekrar dene</button></div> }
+    @if (loading()) {
+      <div class="glass-card skeleton" role="status" aria-busy="true"><span class="sr-only">İşlemler yükleniyor.</span>
+        @for (i of skeleton; track i) { <div class="skeleton-row"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }</div>
+    } @else if (items().length === 0 && !error()) {
+      <div class="glass-card"><div class="empty-state"><p class="empty-title">Henüz işlem yok.</p></div></div>
+    } @else if (items().length > 0) {
+      <div class="glass-card table-card fit"><div class="table-wrap">
+        <table class="grid cards">
+          <caption class="sr-only">Destek işlemleri</caption>
+          <thead><tr><th scope="col">Zaman</th><th scope="col">Talep</th><th scope="col">İşlem</th><th scope="col">Yapan</th></tr></thead>
+          <tbody>
+            @for (a of items(); track a.eventId) {
+              <tr>
+                <td data-l="Zaman">{{ when(a.occurredAt) }}</td>
+                <td data-l="Talep"><a class="row-title" [routerLink]="['/destek', a.supportRequestId]">#{{ a.number }} {{ a.title }}</a></td>
+                <td data-l="İşlem">{{ eventText(a) }}</td>
+                <td data-l="Yapan">{{ a.actorDisplayName }}@if (a.actorRealm === 'PLATFORM') { <span class="badge badge-info">Destek</span> }</td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div></div>
+      @if (cursor()) { <button type="button" class="btn" [disabled]="loadingMore()" (click)="load(true)">Daha eski kayıtlar</button> }
+    }
+  }
+</main>

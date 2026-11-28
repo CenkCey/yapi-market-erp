@@ -1,0 +1,72 @@
+@let s = shipment();
+<div class="modal-scrim">
+  <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="sd-title" appModal [busy]="busy()" (dismissed)="finished.emit(null)">
+    <div class="modal-head">
+      <h2 id="sd-title">{{ mode() === 'receive' ? 'Sevk #' + s.shipmentId + ' teslim al' : 'Sevk #' + s.shipmentId + ' farkı çözülsün mü?' }}</h2>
+      <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy()" (click)="finished.emit(null)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p class="muted">{{ s.productFamilyName }} · {{ s.sku }} · Talep #{{ s.replenishmentRequestId }}</p>
+
+    @if (mode() === 'receive') {
+      <dl class="facts-strip facts-3">
+        <div><dt>Sevk edilen</dt><dd><b>{{ formatQuantity(s.quantity) }} {{ unit() }}</b></dd></div>
+        <div><dt>Sevk zamanı</dt><dd><time [attr.datetime]="s.shippedAt">{{ formatDateTime(s.shippedAt) }}</time></dd></div>
+        <div><dt>Sevk eden</dt><dd>{{ s.shippedBy.displayName }}</dd></div>
+      </dl>
+      <div class="field">
+        <label for="c-in">Sayılan miktar</label>
+        <span class="qty-box">
+          <input id="c-in" data-autofocus type="text" autocomplete="off" [attr.inputmode]="s.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" [value]="qtyText()"
+            [attr.aria-invalid]="qtyError() || fieldError() ? 'true' : null" aria-describedby="c-help c-cons c-err"
+            (input)="onQty($any($event.target).value)" (keydown.enter)="submit()" />
+          <span class="qty-unit" aria-hidden="true">{{ unit() }}</span>
+        </span>
+        <p id="c-help" class="helper q-help-row">@if (!qtyError()) { <span>Rafa gelen ürünü sayıp yazın. En çok {{ formatQuantity(s.quantity) }} {{ unit() }}.</span> }
+          <span class="q-short"><button type="button" class="btn btn-text" (click)="fill(formatQuantity(s.quantity))">Tamamı geldi ({{ formatQuantity(s.quantity) }})</button>
+            <button type="button" class="btn btn-text" (click)="fill('0')">Hiçbiri gelmedi (0)</button></span></p>
+        <div id="c-cons" class="consequence" aria-live="polite" aria-atomic="true">
+          @if (panel(); as p) { <div [class]="'alert ' + p.cls">@if (p.head) { <b>{{ p.head }}</b> }{{ p.text }}</div> }
+        </div>
+        <p id="c-err" class="field-error" role="alert">{{ qtyError() || fieldError() }}</p>
+        @if (state() === 'zero') {
+          <label class="check"><input id="c-zero" type="checkbox" [checked]="zeroOk()" aria-describedby="c-zero-hint" (change)="zeroOk.set($any($event.target).checked); hint.set(false)" />Sayımı kontrol ettim, hiçbir ürün gelmedi.</label>
+          @if (hint() && blocked()) { <p id="c-zero-hint" class="field-error">Onay kutusunu işaretleyin.</p> }
+        }
+      </div>
+    } @else {
+      <dl class="facts-strip">
+        <div><dt>Sevk edilen</dt><dd>{{ formatQuantity(s.quantity) }} {{ unit() }}</dd></div>
+        <div><dt>Sayılan</dt><dd>{{ formatQuantity(s.receivedQuantity ?? '0') }} {{ unit() }}</dd></div>
+        <div class="warn"><dt>Fark</dt><dd><b>{{ formatQuantity(s.discrepancyQuantity ?? '0') }} {{ unit() }}</b></dd></div>
+        <div><dt>Teslim eden</dt><dd>{{ s.receivedBy?.displayName ?? '-' }} @if (s.receivedAt) { <span class="muted"><time [attr.datetime]="s.receivedAt">{{ formatDateTime(s.receivedAt) }}</time></span> }</dd></div>
+      </dl>
+      <p class="muted">Fark bölünemez: tamamı depoya döner ya da tamamı zayi yazılır.</p>
+      <div class="field">
+        <div class="choice-group" role="radiogroup" aria-label="Çözüm" [attr.aria-invalid]="fieldError() === 'Bir çözüm seçin.' ? 'true' : null" (keydown)="onResKey($event)">
+          @for (c of choices(); track c.value; let i = $index) {
+            <button type="button" role="radio" class="choice-card" [id]="'res-' + i" [attr.data-autofocus]="i === 0 ? '' : null" [attr.aria-checked]="resolution() === c.value"
+              [tabindex]="resolution() === c.value || (resolution() === null && i === 0) ? 0 : -1" (click)="resolution.set(c.value); fieldError.set(null)">
+              <b>@if (resolution() === c.value) { <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7.5" /></svg> }{{ c.title }}</b>
+              <span>{{ c.text }}</span>
+            </button>
+          }
+        </div>
+        <label for="r-in">Çözüm nedeni</label>
+        <textarea id="r-in" rows="3" [attr.maxlength]="maxReason" [value]="reasonText()" [attr.aria-invalid]="fieldError() && fieldError() !== 'Bir çözüm seçin.' ? 'true' : null" aria-describedby="r-err"
+          (input)="reasonText.set($any($event.target).value); fieldError.set(null)"></textarea>
+        <span class="muted" aria-live="off">{{ reasonText().length }} / {{ maxReason }}</span>
+        <p id="r-err" class="field-error" role="alert">{{ fieldError() }}</p>
+        <div class="repl-presets">@for (p of presets; track p) { <button type="button" class="btn btn-text" (click)="reasonText.set(p); fieldError.set(null)">{{ p }}</button> }</div>
+      </div>
+    }
+    @if (dialogError(); as de) { <div [class]="'alert ' + de.cls" role="alert">{{ de.text }}</div> }
+    <div class="modal-acts">
+      <button type="button" class="btn" [disabled]="busy()" (click)="finished.emit(null)">Vazgeç</button>
+      @if (mode() === 'receive') {
+        <button type="button" class="btn btn-primary" [disabled]="busy()" [attr.aria-disabled]="blocked() ? 'true' : null" (click)="submit()">{{ submitLabel() }}</button>
+      } @else {
+        <button type="button" class="btn" [class.btn-primary]="resolution() !== 'WRITE_OFF'" [class.btn-danger]="resolution() === 'WRITE_OFF'" [disabled]="busy()" (click)="submit()">{{ resolveBusyLabel() }}</button>
+      }
+    </div>
+  </div>
+</div>

@@ -1,0 +1,102 @@
+<main id="main" class="po-page">
+  <header class="page-head">
+    <h1>Satın alma siparişleri</h1>
+    <p class="page-sub">Onaylanan taleplerden oluşan siparişler. Teslim alınan ve hâlâ beklenen miktarı izleyin.</p>
+  </header>
+
+  @if (invalidParam()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+
+  @if (state() !== 'error') {
+    <div class="filters proc-tools">
+      <div class="seg-control" role="radiogroup" aria-label="Durum" (keydown)="onPresetKey($event)">
+        @for (p of presets; track p[0]) {
+          <button type="button" role="radio" [attr.aria-checked]="preset() === p[0]" [tabindex]="preset() === p[0] ? 0 : -1" (click)="setPreset(p[0])">{{ p[1] }}</button>
+        }
+      </div>
+      <div class="filter-pill">
+        <label for="po-supplier">Tedarikçi</label>
+        <select id="po-supplier" (change)="setSupplier($any($event.target).value)">
+          <option value="" [selected]="supplierId() === null">Tümü</option>
+          @for (s of suppliers(); track s.supplierId) { <option [value]="s.supplierId" [selected]="supplierId() === s.supplierId">{{ s.name }} · {{ s.code }}</option> }
+        </select>
+      </div>
+      <div class="filter-pill">
+        <label for="po-sort">Sırala</label>
+        <select id="po-sort" (change)="setSort($any($event.target).value)">
+          @for (o of sortLabels; track o[0]) { <option [value]="o[0]" [selected]="sort() === o[0]">{{ o[1] }}</option> }
+        </select>
+      </div>
+      <button type="button" class="btn btn-sm" aria-label="Listeyi yenile" (click)="load(false)">Yenile</button>
+      <span class="muted" role="status" aria-live="polite">{{ state() === 'ready' ? totalCount() + ' sipariş' : '' }}</span>
+    </div>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Siparişler yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span>{{ failure()?.message }}</span>
+        @if (failure()?.kind !== 'forbidden') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        @if (items().length === 0) {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M8.5 12.5l2.5 2.5 4.5-5" /></svg></span>
+            @if (filtered()) {
+              <p class="empty-title">Sipariş bulunamadı</p>
+              <button type="button" class="btn btn-text" (click)="clearFilters()">Filtreyi temizle</button>
+            } @else {
+              <p class="empty-title">Henüz sipariş yok</p>
+              <p>Bekleyen bir talebi siparişe dönüştürünce burada görünür.</p>
+              <a class="btn btn-text" routerLink="/tedarik/talepler">Satın alma taleplerine git</a>
+            }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table class="grid cards po-grid">
+              <caption class="sr-only">Satın alma siparişleri</caption>
+              <thead><tr><th scope="col">Sipariş</th><th scope="col">Tedarikçi</th><th scope="col">Durum</th><th scope="col">Sevkiyat</th><th scope="col">Kalem</th><th scope="col">Oluşturan / zaman</th></tr></thead>
+              <tbody>
+                @for (o of items(); track o.purchaseOrderId) {
+                  <tr>
+                    <td data-l="Sipariş"><a class="proc-link" [routerLink]="['/tedarik/siparisler', o.purchaseOrderId]">Sipariş #{{ o.purchaseOrderId }}</a></td>
+                    <td data-l="Tedarikçi">{{ o.supplier.name }} <span class="chip-code code">{{ o.supplier.code }}</span> @if (!o.supplier.isActive) { <span class="badge badge-warn">Pasif</span> }</td>
+                    <td data-l="Durum"><span class="badge" [class]="status(o.status).cls">{{ status(o.status).label }}</span></td>
+                    <td data-l="Sevkiyat">
+                      @if (!isOpen(o.status)) { <span class="muted" aria-label="Sevkiyat bilgisi yok">—</span> } @else {
+                        <span class="badge" [class]="shipView(o.shipmentStatus).cls">{{ shipView(o.shipmentStatus).label }}</span>
+                        @if (o.expectedDeliveryDate; as d) {
+                          <br /><span class="muted" [title]="d">{{ dateOnly(d, d.slice(0, 4) !== today.slice(0, 4)) }}</span>
+                          @if (timing(o).kind === 'late') { <span class="badge badge-warn" [title]="d">Gecikti · {{ timing(o).days }} gün</span> }
+                        }
+                      }
+                    </td>
+                    <td data-l="Kalem">{{ o.lineCount }}</td>
+                    <td data-l="Oluşturan / zaman">{{ o.createdBy.displayName }}<br />
+                      <time class="muted" [attr.datetime]="o.createdAt" [title]="when(o.createdAt)">{{ age(o.createdAt) }}</time>
+                      @if (o.closedAt) { <br /><time class="muted" [attr.datetime]="o.closedAt" [title]="when(o.closedAt)">Kapatıldı {{ age(o.closedAt) }}</time> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (totalPages() > 1) {
+            <nav class="pager" aria-label="Sayfalama">
+              <span class="muted pager-count">{{ totalCount() }} kayıt</span>
+              <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+              <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+              <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+            </nav>
+          }
+        }
+      </div>
+    }
+  }
+</main>

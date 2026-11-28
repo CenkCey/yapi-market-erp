@@ -1,0 +1,7 @@
+{
+  "/api/platform": {
+    "target": "https://localhost:5101",
+    "secure": false,
+    "changeOrigin": false
+  }
+}

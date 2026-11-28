@@ -1,0 +1,82 @@
+<main id="main" class="dash-page">
+  <header class="page-head">
+    <h1>Operasyon paneli</h1>
+    <p class="page-sub">Bugün dikkat isteyen işler. Bir karta tıklayın, ilgili liste açılsın.@if (storeDay()) { <span> {{ storeDay() }}, mağaza günü.</span> }</p>
+    @if (state() !== 'forbidden') {
+      <div class="head-actions">
+        <button type="button" class="btn btn-sm" (click)="load(false, true)">Yenile</button>
+        @if (updated()) { <span class="muted" [attr.role]="stale() ? 'status' : null">Son güncelleme {{ updated() }}@if (stale()) { · yenilenemedi }</span> }
+      </div>
+    }
+  </header>
+  <span class="sr-only" role="status" aria-live="polite">{{ refreshNote() }}</span>
+
+  @switch (state()) {
+    @case ('forbidden') {
+      <div class="glass-card state-card"><div class="empty-state">
+        <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M7 11V8a5 5 0 0 1 10 0v3" /><path d="M5 11h14v9H5z" /></svg></span>
+        <p class="empty-title">Panel için yetkiniz yok</p><p>Yöneticinize başvurun.</p>
+      </div></div>
+    }
+    @case ('loading') {
+      <section aria-label="Özet" aria-busy="true">
+        <p class="sr-only" role="status">Panel yükleniyor</p>
+        <div class="kpi-grid" aria-hidden="true">@for (i of slots; track i) { <div class="kpi-card kpi-skel"><span class="skel"></span><span class="skel"></span></div> }</div>
+      </section>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert"><span>Panel özeti yüklenemedi. Bağlantınızı kontrol edin.</span> <button type="button" class="btn btn-text" (click)="load(true, true)">Tekrar dene</button></div>
+    }
+    @default {
+      <section aria-labelledby="kpi-h">
+        <h2 id="kpi-h" class="sr-only">Özet</h2>
+        <div class="kpi-grid">
+          @for (c of cards(); track c.key) {
+            <a class="kpi-card" [class.kpi-warn]="c.tone === 'warn' && c.value > 0" [class.kpi-calm]="c.tone === 'warn' && c.value === 0" [routerLink]="c.link" [queryParams]="c.query" [title]="c.title ?? ''">
+              <span class="kpi-label">{{ c.label }}@if (c.top) { <span class="badge badge-info">Sizin işiniz</span> }</span>
+              <span class="kpi-num">{{ c.value }} <span class="kpi-unit">{{ c.unit }}</span></span>
+              <span class="kpi-sub">{{ c.sub }}</span>
+              <span class="kpi-foot">
+                <span class="kpi-mark"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true">@if (c.tone === 'warn' && c.value > 0) { <path d="M12 4 3 20h18z" /><path d="M12 10v4M12 17h.01" /> } @else if (c.tone === 'warn') { <path d="M5 12.5l4.5 4.5L19 7" /> } @else { <path d="M12 4a8 8 0 1 0 0 16 8 8 0 0 0 0-16zM12 11v5M12 8h.01" /> }</svg>@if (c.tone === 'warn') { {{ c.value > 0 ? 'Dikkat' : 'Sakin' }} } @else { Bilgi }</span>
+                <span class="kpi-open" aria-hidden="true">Listeyi aç →</span>
+              </span>
+            </a>
+          }
+        </div>
+      </section>
+      <div class="dash-cols">
+        <section class="glass-card dash-panel" aria-labelledby="urg-h">
+          <h2 id="urg-h" class="section-title">Acil işlemler</h2>
+          @if (urgentRows().length === 0) {
+            <p class="dash-empty"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12.5l4.5 4.5L19 7" /></svg> Acil iş yok. Her şey yolunda.</p>
+          } @else {
+            <ul class="dash-list">
+              @for (r of urgentRows(); track r.key) {
+                <li>
+                  @if (r.link) { <a [routerLink]="r.link" [queryParams]="r.query"><span class="dl-title">{{ r.title }}</span><span class="dl-sub">{{ r.sub }}</span></a> }
+                  @else { <span class="dl-row"><span class="dl-title">{{ r.title }}</span><span class="dl-sub">{{ r.sub }}</span></span> }
+                </li>
+              }
+            </ul>
+            @if (urgentMore() > 0) { <p class="muted dash-more">{{ urgentMore() }} daha</p> }
+          }
+        </section>
+        <section class="glass-card dash-panel" aria-labelledby="mov-h">
+          <h2 id="mov-h" class="section-title">Son stok hareketleri</h2>
+          @if (movements().length === 0) {
+            <p class="dash-empty">Henüz stok hareketi yok.</p>
+          } @else {
+            <ul class="dash-list">
+              @for (m of movements(); track m.movementId) {
+                <li>
+                  <a [routerLink]="['/urunler', m.variantId]"><span class="dl-title">{{ m.productFamilyName }} <span class="p-sku">{{ m.sku }}</span></span><span class="dl-sub">{{ typeLabel(m.movementType) }} · {{ qty(m.quantity) }} {{ m.unit.name }} · {{ age(m.occurredAt) }}</span></a>
+                </li>
+              }
+            </ul>
+          }
+          <a class="dash-all" routerLink="/stok/hareketler">Tümünü gör →</a>
+        </section>
+      </div>
+    }
+  }
+</main>

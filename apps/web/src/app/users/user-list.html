@@ -1,0 +1,120 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Kullanıcılar</h1>
+    @if (allowed() && !forbidden()) { <div class="head-actions"><button type="button" class="btn btn-primary" (click)="openCreate()">Yeni kullanıcı</button></div> }
+    <p class="page-sub">Giriş yapabilen kişiler, rolleri ve durumları. Yetkiler role göre verilir.</p>
+  </header>
+
+  @if (invalidParam()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+  @if (notice(); as n) { <div class="alert alert-ok alert-float" role="status">{{ n }}</div> }
+
+  @if (state() !== 'error') {
+    <div class="filters supplier-tools">
+      <div class="filter-pill">
+        <label for="usr-search">Ara</label>
+        <input id="usr-search" type="search" placeholder="Kullanıcı adı veya ad" maxlength="100" autocomplete="off" [value]="query()" (input)="onSearch($any($event.target).value)" />
+        @if (query()) { <button type="button" class="btn btn-text" aria-label="Aramayı temizle" (click)="nav({ ara: null, sayfa: null })">Temizle</button> }
+      </div>
+      <div class="seg-control" role="radiogroup" aria-label="Durum" (keydown)="onLaneKey($event)">
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'aktif'" [tabindex]="lane() === 'aktif' ? 0 : -1" (click)="setLane('aktif')">Aktif</button>
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'pasif'" [tabindex]="lane() === 'pasif' ? 0 : -1" (click)="setLane('pasif')">Pasif</button>
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'tumu'" [tabindex]="lane() === 'tumu' ? 0 : -1" (click)="setLane('tumu')">Tümü</button>
+      </div>
+      <div class="filter-pill">
+        <label for="usr-role">Rol</label>
+        <select id="usr-role" (change)="setRole($any($event.target).value)">
+          <option value="" [selected]="role() === ''">Tümü</option>
+          @for (r of roleOptions; track r) { <option [value]="r" [selected]="role() === r">{{ roleLabels[r] }}</option> }
+        </select>
+      </div>
+      <div class="filter-pill">
+        <label for="usr-sort">Sırala</label>
+        <select id="usr-sort" (change)="setSort($any($event.target).value)">
+          @for (o of sortLabels; track o[0]) { <option [value]="o[0]" [selected]="sort() === o[0]">{{ o[1] }}</option> }
+        </select>
+      </div>
+      @if (filtered()) { <button type="button" class="btn btn-text" (click)="clearFilters()">Filtreleri temizle</button> }
+      <span class="muted" role="status" aria-live="polite">{{ state() === 'ready' ? totalCount() + ' kullanıcı' : '' }}</span>
+    </div>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Kullanıcılar yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span>{{ failureMessage() }}</span>
+        @if (!forbidden()) { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        @if (items().length === 0) {
+          <div class="empty-state">
+            @if (lane() === 'pasif' && !query() && !role()) {
+              <p class="empty-title">Pasif kullanıcı yok.</p>
+            } @else {
+              <p class="empty-title">Kullanıcı bulunamadı</p>
+              @if (filtered()) {
+                <p>Aramayı ya da filtreyi değiştirin.</p>
+                <button type="button" class="btn btn-text" (click)="clearFilters()">Filtreleri temizle</button>
+              }
+            }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table class="grid cards user-list">
+              <caption class="sr-only">Kullanıcı listesi</caption>
+              <thead>
+                <tr>
+                  <th scope="col" [attr.aria-sort]="sort() === 'ad' ? 'ascending' : sort() === '-ad' ? 'descending' : sort() === 'kullanici' ? 'ascending' : sort() === '-kullanici' ? 'descending' : null">Kullanıcı</th>
+                  <th scope="col" class="c-roles">Roller</th>
+                  <th scope="col">Durum</th>
+                  <th scope="col" class="c-created">Oluşturulma</th>
+                  <th scope="col" class="act"><span class="sr-only">İşlem</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (u of items(); track u.userId) {
+                  <tr class="row-link" [class.is-off]="!u.isActive" [class.row-new]="highlightId() === u.userId" (click)="open(u, $event)">
+                    <td data-l="Kullanıcı">
+                      <span class="supplier-cell">
+                        <span class="supplier-tile" [class]="tint(u.userId)" aria-hidden="true">{{ initials(u.displayName) }}</span>
+                        <span>
+                          <a [routerLink]="['/yonetim/kullanicilar', u.userId]"><b>{{ u.displayName }}</b></a>
+                          <span class="user-meta"><span class="chip-code code">{{ u.userName }}</span>@if (u.userId === meId()) { <span class="chip-code chip-self">Siz</span> }</span>
+                        </span>
+                      </span>
+                    </td>
+                    <td data-l="Roller" class="c-roles"><span class="role-pills">@for (r of sortRoles(u.roles); track r) { <span class="chip-code">{{ roleLabel(r) }}</span> }</span></td>
+                    <td data-l="Durum">
+                      <span class="badge" [class.badge-ok]="u.isActive" [class.badge-off]="!u.isActive">{{ u.isActive ? 'Aktif' : 'Pasif' }}</span>
+                      @if (u.mustChangePassword) { <span class="badge badge-warn" title="Kullanıcı ilk girişte şifresini değiştirecek.">Şifre değişimi bekliyor</span> }
+                    </td>
+                    <td data-l="Oluşturulma" class="c-created"><span [title]="formatDateTime(u.createdAt)">{{ day(u.createdAt) }}</span></td>
+                    <td class="act" data-l="İşlem"><a class="btn btn-sm" [routerLink]="['/yonetim/kullanicilar', u.userId]" [attr.aria-label]="u.displayName + ' kullanıcısını aç'">Aç</a></td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (totalPages() > 1) {
+            <nav class="pager" aria-label="Sayfalama">
+              <span class="muted pager-count">{{ totalCount() }} kayıt</span>
+              <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+              <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+              <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+            </nav>
+          }
+        }
+      </div>
+    }
+  }
+
+  @if (creating()) {
+    <app-user-create-dialog (created)="onCreated($event)" (closed)="onCreateClosed($event)" />
+  }
+</main>

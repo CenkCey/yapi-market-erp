@@ -1,0 +1,68 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Kategoriler @if (state() === 'ready') { <span class="badge-count" [attr.aria-label]="items().length + ' kategori'">{{ items().length }}</span> }</h1>
+    @if (canManage()) { <div class="head-actions"><button type="button" class="btn btn-primary" (click)="openCreate()">Yeni kategori</button></div> }
+    <p class="page-sub">Kategori, ürün ailelerini gruplar ve kendi özellik alanlarını (SKU özellikleri) tanımlar.</p>
+  </header>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card list-card" role="status" aria-busy="true" aria-label="Kategoriler yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span><strong>Yüklenemedi.</strong> {{ loadFailure()?.message }}</span>
+        <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button>
+      </div>
+    }
+    @default {
+      <div class="glass-card list-card">
+        @if (items().length === 0) {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 12V4h8l10 10-8 8z" /><path d="M7.5 8.5h.01" /></svg></span>
+            <p class="empty-title">Henüz kategori yok</p>
+            <p>Ürün ailelerini gruplamak için önce bir kategori oluşturun.</p>
+            @if (canManage()) { <button type="button" class="btn btn-primary" (click)="openCreate()">Yeni kategori</button> }
+          </div>
+        } @else {
+          <ul aria-label="Kategoriler">
+            @for (c of items(); track c.categoryId) {
+              <li>
+                <a class="list-row" [routerLink]="['/kategoriler', c.categoryId]">
+                  <span class="name">{{ c.name }}</span>
+                  @if (c.familyCount != null) { <span class="meta">{{ c.familyCount }} aile</span> }
+                  <svg class="chev" viewBox="0 0 16 16" aria-hidden="true"><path d="M6 3l5 5-5 5" /></svg>
+                </a>
+              </li>
+            }
+          </ul>
+        }
+      </div>
+    }
+  }
+
+  @if (dialogOpen()) {
+    <div class="modal-scrim">
+      <form class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="cat-title" appModal [busy]="submitting()" (dismissed)="closeDialog()"
+        (submit)="submit($event)" novalidate [attr.aria-busy]="submitting()">
+        <div class="modal-head">
+          <h2 id="cat-title">Yeni kategori</h2>
+          <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="closeDialog()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+        </div>
+        @if (failure(); as f) { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span></div> }
+        <div class="field">
+          <label for="cat-new">Kategori adı</label>
+          <input id="cat-new" type="text" maxlength="100" data-autofocus [value]="name()" (input)="name.set($any($event.target).value)"
+            [attr.aria-invalid]="err() ? 'true' : null" [attr.aria-describedby]="err() ? 'cat-new-err' : null" />
+          @if (err(); as e) { <span class="field-error" id="cat-new-err">{{ e }}</span> }
+        </div>
+        <div class="modal-acts">
+          <button type="button" class="btn" [disabled]="submitting()" (click)="closeDialog()">Vazgeç</button>
+          <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">Kategori oluştur</button>
+        </div>
+      </form>
+    </div>
+  }
+</main>

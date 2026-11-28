@@ -1,0 +1,55 @@
+<section class="login">
+  <form class="card login-card" novalidate [attr.aria-busy]="busy()" (submit)="$event.preventDefault(); step() === 1 ? submit() : verify()">
+    <p class="login-mark"><span class="brand-mark" aria-hidden="true"><svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"><path d="M4 14v-2a8 8 0 0116 0v2" /><rect x="3" y="13" width="4" height="7" rx="1.5" /><rect x="17" y="13" width="4" height="7" rx="1.5" /></svg></span> <strong>Yapı Market</strong> <span class="realm-chip">SATICI HESABI</span></p>
+    <h1 #heading tabindex="-1">Destek Yönetimi girişi</h1>
+    <p class="muted">Yalnızca Yapı Market satıcı destek ekibi içindir. Mağaza (ERP) hesabı bu panelde geçerli değildir.</p>
+    <div role="alert" class="alert-slot">
+      @if (notice(); as n) {
+        <div [class]="'alert alert-' + n.kind">
+          {{ n.text }}
+          @if (n.reload) { <button type="button" class="btn btn-secondary" (click)="reload()">Yenile</button> }
+          @if (n.trace) { <span class="muted"> Kod: {{ n.trace }}</span> }
+        </div>
+      }
+    </div>
+    @if (info(); as i) {
+      <p role="status" class="alert alert-info">{{ i }}</p>
+    }
+    @if (step() === 1) {
+    <div class="field">
+      <label for="userName">Kullanıcı adı</label>
+      <input #userInput id="userName" name="username" type="text" autocomplete="username" autocapitalize="off" spellcheck="false" maxlength="128"
+        [value]="userName()" (input)="userName.set($any($event.target).value)"
+        [attr.aria-invalid]="userError() ? 'true' : null" [attr.aria-describedby]="userError() ? 'userErr' : null" />
+      @if (userError()) { <p id="userErr" class="field-error">{{ userError() }}</p> }
+    </div>
+    <div class="field">
+      <label for="password">Şifre</label>
+      <div class="pw-row">
+        <input #passInput id="password" name="password" [type]="showPassword() ? 'text' : 'password'" autocomplete="current-password" maxlength="128"
+          [value]="password()" (input)="password.set($any($event.target).value)"
+          [attr.aria-invalid]="passError() ? 'true' : null" [attr.aria-describedby]="passError() ? 'passErr' : null" />
+        <button type="button" class="btn btn-ghost" aria-label="Şifreyi göster" [attr.aria-pressed]="showPassword()" (click)="showPassword.set(!showPassword())">{{ showPassword() ? 'Gizle' : 'Göster' }}</button>
+      </div>
+      @if (passError()) { <p id="passErr" class="field-error">{{ passError() }}</p> }
+    </div>
+    <button type="submit" class="btn btn-primary block" [attr.aria-disabled]="busy()">{{ busy() ? 'Giriş yapılıyor…' : 'Giriş yap' }}</button>
+    <p class="muted small">Şifrenizi unuttuysanız sistem yöneticisine başvurun.</p>
+    } @else {
+    <h2 #heading tabindex="-1">İki adımlı doğrulama</h2>
+    <div class="field">
+      <label for="otp">{{ useRecovery() ? 'Kurtarma kodu' : 'Doğrulama kodu' }}</label>
+      <p id="otpHelp" class="muted small">{{ useRecovery() ? 'Kurulumda kaydettiğiniz kurtarma kodlarından birini girin. Her kod yalnızca bir kez kullanılır.' : 'Doğrulayıcı uygulamanızdaki 6 haneli kodu girin.' }}</p>
+      <input #otpInput id="otp" name="otp" type="text" autocomplete="one-time-code" autocapitalize="off" spellcheck="false"
+        [attr.inputmode]="useRecovery() ? 'text' : 'numeric'" [attr.maxlength]="useRecovery() ? 64 : 6"
+        [attr.pattern]="useRecovery() ? null : '[0-9]*'"
+        [value]="otp()" (input)="otp.set($any($event.target).value)"
+        [attr.aria-invalid]="otpError() ? 'true' : null" [attr.aria-describedby]="otpError() ? 'otpHelp otpErr' : 'otpHelp'" />
+      @if (otpError()) { <p id="otpErr" class="field-error" role="alert">{{ otpError() }}</p> }
+    </div>
+    <button type="submit" class="btn btn-primary block" [attr.aria-disabled]="busy()">{{ busy() ? 'Doğrulanıyor…' : 'Doğrula' }}</button>
+    <button type="button" class="btn btn-ghost" (click)="toggleRecovery()">{{ useRecovery() ? 'Doğrulama kodu kullan' : 'Kurtarma kodu kullan' }}</button>
+    <button type="button" class="btn btn-ghost" (click)="back()">Geri</button>
+    }
+  </form>
+</section>

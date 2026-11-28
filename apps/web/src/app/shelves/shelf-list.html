@@ -1,0 +1,112 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Raflar @if (state() === 'ready') { <span class="badge-count" [attr.aria-label]="items().length + ' raf'">{{ items().length }}</span> }</h1>
+    @if (canManage()) { <div class="head-actions"><button type="button" class="btn btn-primary" (click)="openCreate()">Yeni raf</button></div> }
+    <p class="page-sub">Satış alanındaki raf kodları. Bir varyant en çok bir rafa atanır; pasif raf yeniden etkinleştirilemez.</p>
+  </header>
+
+  @if (notice(); as n) { <div class="alert alert-info" role="status">{{ n }}</div> }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Raflar yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span><strong>Yüklenemedi.</strong> {{ loadFailure()?.message }}</span>
+        <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button>
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        @if (items().length === 0) {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M4 4v16M20 4v16M4 9h16M4 15h16" /></svg></span>
+            <p class="empty-title">Henüz raf yok</p>
+            <p>Ürünleri rafa atamak için önce bir raf oluşturun.</p>
+            @if (canManage()) { <button type="button" class="btn btn-primary" (click)="openCreate()">Yeni raf</button> }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table class="grid cards">
+              <caption class="sr-only">Raflar</caption>
+              <thead>
+                <tr><th scope="col">Kod</th><th scope="col">Ad</th><th scope="col">Durum</th>@if (canManage()) { <th scope="col" class="act">İşlem</th> }</tr>
+              </thead>
+              <tbody>
+                @for (s of items(); track s.shelfId) {
+                  <tr>
+                    <td data-l="Kod"><span class="code"><b>{{ s.code }}</b></span></td>
+                    <td data-l="Ad">{{ s.name }}</td>
+                    <td data-l="Durum"><span class="badge" [class.badge-ok]="s.isActive" [class.badge-off]="!s.isActive" [attr.title]="s.isActive ? null : 'Pasif raf yeniden etkinleştirilemez'">{{ s.isActive ? 'Aktif' : 'Pasif' }}</span></td>
+                    @if (canManage()) {
+                      <td class="act" data-l="İşlem">
+                        <button type="button" class="btn btn-sm" [attr.aria-label]="s.code + ' rafını düzenle'" (click)="startEdit(s)">Düzenle</button>
+                        @if (s.isActive) { <button type="button" class="btn btn-sm btn-danger-ghost" [disabled]="submitting()" [attr.aria-label]="s.code + ' rafını pasife al'" (click)="askDeactivate(s)">Pasife al</button> }
+                      </td>
+                    }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </div>
+    }
+  }
+
+  @if (canManage() && dialog(); as d) {
+    <div class="modal-scrim">
+      @if (d.kind === 'deactivate' && d.shelf; as shelf) {
+        <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="sh-title" appModal [busy]="submitting()" (dismissed)="closeDialog()">
+          <div class="modal-head">
+            <h2 id="sh-title">Raf pasife alınsın mı?</h2>
+            <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="closeDialog()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          </div>
+          <p><b>{{ shelf.code }}</b> · {{ shelf.name }}. {{ deactivateMessage }}</p>
+          @if (formError(shelf.shelfId); as f) {
+            <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>@if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }</div>
+          }
+          <div class="modal-acts">
+            <button type="button" class="btn" data-autofocus [disabled]="submitting()" (click)="closeDialog()">Vazgeç</button>
+            <button type="button" class="btn btn-danger" [disabled]="submitting()" (click)="deactivate(shelf)">Pasife al</button>
+          </div>
+        </div>
+      } @else {
+        <form class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="sh-title" appModal [busy]="submitting()" (dismissed)="closeDialog()"
+          (submit)="d.kind === 'edit' && d.shelf ? saveEdit(d.shelf, $event) : create($event)" novalidate [attr.aria-busy]="submitting()">
+          <div class="modal-head">
+            <h2 id="sh-title">{{ d.kind === 'edit' ? 'Rafı düzenle' : 'Yeni raf' }}</h2>
+            <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="closeDialog()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          </div>
+          @if (formError(d.kind === 'edit' && d.shelf ? d.shelf.shelfId : 'new'); as f) {
+            <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>@if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }</div>
+          }
+          @let scope = d.kind === 'edit' && d.shelf ? d.shelf.shelfId : 'new';
+          <div class="field-row field-row-12">
+            <div class="field">
+              <label for="shelf-code">Raf kodu</label>
+              <input id="shelf-code" type="text" maxlength="32" data-autofocus [value]="d.kind === 'edit' ? editCode() : newCode()"
+                (input)="d.kind === 'edit' ? editCode.set($any($event.target).value) : newCode.set($any($event.target).value)"
+                [attr.aria-invalid]="err(scope, 'code') ? 'true' : null" [attr.aria-describedby]="err(scope, 'code') ? 'shelf-code-err' : null" />
+              @if (err(scope, 'code'); as e) { <span class="field-error" id="shelf-code-err">{{ e }}</span> }
+            </div>
+            <div class="field">
+              <label for="shelf-name">Raf adı</label>
+              <input id="shelf-name" type="text" maxlength="100" [value]="d.kind === 'edit' ? editName() : newName()"
+                (input)="d.kind === 'edit' ? editName.set($any($event.target).value) : newName.set($any($event.target).value)"
+                [attr.aria-invalid]="err(scope, 'name') ? 'true' : null" [attr.aria-describedby]="err(scope, 'name') ? 'shelf-name-err' : null" />
+              @if (err(scope, 'name'); as e) { <span class="field-error" id="shelf-name-err">{{ e }}</span> }
+            </div>
+          </div>
+          <div class="modal-acts">
+            <button type="button" class="btn" [disabled]="submitting()" (click)="closeDialog()">Vazgeç</button>
+            <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">{{ d.kind === 'edit' ? 'Kaydet' : 'Raf oluştur' }}</button>
+          </div>
+        </form>
+      }
+    </div>
+  }
+</main>

@@ -1,0 +1,213 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Denetim kaydı</h1>
+    <p class="page-sub">Kullanıcı, rol ve katalog değişikliklerinin silinemez kaydı · en yeni üstte</p>
+  </header>
+  <p class="muted">
+    Stok, durum ve onay geçmişi burada değil. <a routerLink="/stok/hareketler">Stok hareketleri</a>, <a routerLink="/stok/ikmal">İkmal talepleri</a> ve
+    <a routerLink="/tedarik/talepler">Satın alma talepleri</a> kayıtlarında kendi geçmişleriyle görünür.
+  </p>
+
+  @if (allowed()) {
+    @if (invalidDropped()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+    <section class="filters audit-filters" aria-label="Filtreler">
+      <div class="audit-types">
+        <button #typeBtn type="button" class="filter-pill" [class.is-set]="typeSel().length > 0" aria-haspopup="true" aria-controls="audit-types-panel"
+          [attr.aria-expanded]="typesOpen()" (click)="toggleTypes()">
+          <span class="pill-label">Olay türü</span>{{ ' ' }}<strong>{{ typeSummary() }}</strong>
+        </button>
+        @if (typesOpen()) {
+          <div class="audit-scrim" aria-hidden="true" (click)="closeTypes(false)"></div>
+          <div id="audit-types-panel" class="audit-types-panel glass-card" role="group" aria-label="Olay türü" (keydown.escape)="closeTypes()" (keydown.tab)="trapTab($event)">
+            <div class="panel-body">
+            @for (c of categories; track c.name) {
+              <fieldset>
+                <legend>{{ c.name }}</legend>
+                @for (t of c.types; track t.value) {
+                  <label class="check-row"><input type="checkbox" [checked]="typeSel().includes(t.value)" (change)="toggleType(t.value, $any($event.target).checked)" /> {{ t.label }}</label>
+                }
+              </fieldset>
+            }
+            </div>
+            <div class="panel-foot"><button type="button" class="btn btn-text" (click)="clearTypes()">Temizle</button> <button type="button" class="btn" (click)="closeTypes()">Kapat</button></div>
+          </div>
+        }
+      </div>
+      <div class="filter-pill" [class.is-set]="!!filter().entityType">
+        <label for="f-etype">Varlık</label>
+        <select id="f-etype" (change)="commitEntity($any($event.target).value, entityIdDraft(), false)" [attr.aria-describedby]="entityError() ? 'f-entity-err' : null">
+          <option value="" [selected]="!entityTypeDraft()">Tümü</option>
+          @for (t of entityTypes; track t.value) { <option [value]="t.value" [selected]="entityTypeDraft() === t.value">{{ t.label }}</option> }
+        </select>
+        <label for="f-eid" class="sr-only">Varlık kimliği</label>
+        <input id="f-eid" type="text" class="mono" autocomplete="off" placeholder="Kimlik" maxlength="64" [value]="entityIdDraft()"
+          [attr.aria-invalid]="entityError() ? 'true' : null" [attr.aria-describedby]="entityError() ? 'f-entity-err' : null"
+          (keydown.enter)="commitEntity(entityTypeDraft(), $any($event.target).value)" (blur)="commitEntity(entityTypeDraft(), $any($event.target).value)" />
+      </div>
+      @if (users(); as list) {
+        <div class="filter-pill" [class.is-set]="!!filter().actorUserId">
+          <label for="f-actor">Yapan</label>
+          <select id="f-actor" (change)="setActor($any($event.target).value)">
+            <option value="" [selected]="!filter().actorUserId">Tümü</option>
+            @if (actorUnknown(); as id) { <option [value]="id" selected>Bilinmeyen kullanıcı ({{ id.slice(0, 4) }}…{{ id.slice(-4) }})</option> }
+            @for (u of list; track u.userId) { <option [value]="u.userId" [selected]="filter().actorUserId === u.userId">{{ u.displayName }}</option> }
+          </select>
+        </div>
+      }
+      <div class="filter-pill" [class.is-set]="!!filter().from">
+        <label for="f-from">Başlangıç</label>
+        <input id="f-from" type="date" [value]="fromDraft()" [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? 'f-date-err' : null"
+          (change)="commitDates($any($event.target).value, toDraft())" />
+      </div>
+      <div class="filter-pill" [class.is-set]="!!filter().to">
+        <label for="f-to">Bitiş</label>
+        <input id="f-to" type="date" [value]="toDraft()" [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? 'f-date-err' : null"
+          (change)="commitDates(fromDraft(), $any($event.target).value)" />
+      </div>
+      @if (hasFilters() && state() !== 'empty') { <button type="button" class="btn filter-reset" (click)="resetFilters()">Filtreleri temizle</button> }
+      <button type="button" class="btn btn-text" aria-label="Listeyi yenile" title="Listeyi yenile" [disabled]="state() === 'loading'" (click)="load()">Yenile</button>
+    </section>
+    @if (!users() && filter().actorUserId; as id) {
+      <p class="muted"><span class="badge chip-code" [attr.title]="id">Yapan: {{ id.slice(0, 4) }}…{{ id.slice(-4) }}</span>
+        <button type="button" class="btn btn-text" aria-label="Yapan filtresini kaldır" (click)="setActor(undefined)">Kaldır</button></p>
+    }
+    @if (usersTruncated()) { <p class="muted">İlk 100 kullanıcı listelendi.</p> }
+    @if (filter().entityType; as et) {
+      <p class="muted"><span class="badge chip-code" [attr.title]="filter().entityId">{{ entityName(et) }}: {{ filter().entityId }}</span>
+        <button type="button" class="btn btn-text" [attr.aria-label]="'Varlık filtresini kaldır'" (click)="removeEntity()">Kaldır</button></p>
+    }
+    @if (entityError(); as m) { <p id="f-entity-err" class="muted field-error" role="alert">{{ m }}</p> }
+    @if (dateError(); as m) { <p id="f-date-err" class="muted field-error" role="alert">{{ m }}</p> }
+    @if (restarted()) { <p class="muted" role="status">Liste yenilendi, baştan gösteriliyor.</p> }
+    @if (badFilter(); as m) { <div class="alert alert-error" role="alert">{{ m }}</div> }
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card">
+        <div class="skeleton" role="status" aria-label="Denetim kaydı yükleniyor" aria-busy="true">
+          @for (n of skeletonRows; track n) {
+            <div class="skeleton-row" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+          }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      @if (failure()?.kind === 'forbidden') {
+        <div class="alert alert-error" role="alert"><strong>Bu sayfayı görüntüleme yetkiniz yok.</strong></div>
+      } @else {
+        <div class="alert alert-error" role="alert">
+          <span><strong>Denetim kaydı yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn" (click)="load()">Tekrar dene</button> }
+        </div>
+      }
+    }
+    @case ('empty') {
+      <div class="glass-card state-card">
+        @if (hasFilters()) {
+          <p class="state-title">Bu filtrelerle eşleşen kayıt yok</p>
+          <button type="button" class="btn" (click)="resetFilters()">Filtreleri temizle</button>
+        } @else {
+          <p class="state-title">Henüz denetim kaydı yok</p>
+          <p class="muted">Kullanıcı ve katalog değişiklikleri yapıldıkça burada görünür.</p>
+        }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card">
+        <div class="table-wrap">
+          <table class="grid cards movement-grid audit-grid">
+            <caption class="sr-only">Denetim kaydı, en yeniden eskiye</caption>
+            <thead>
+              <tr>
+                <th scope="col">Saat</th>
+                <th scope="col">Yapan</th>
+                <th scope="col">Olay</th>
+                <th scope="col">Varlık</th>
+                <th scope="col">Değişiklik</th>
+                <th scope="col"><span class="sr-only">Ayrıntı</span></th>
+              </tr>
+            </thead>
+            @for (g of groups(); track g.key) {
+              <tbody>
+                <tr class="day-row"><th scope="rowgroup" colspan="6">{{ g.label }}</th></tr>
+                @for (e of g.rows; track e.id) {
+                  <tr>
+                    <td class="cell-muted" data-l="Saat" [attr.title]="dateTime(e.occurredAt)">{{ clock(e.occurredAt) }}</td>
+                    <td data-l="Yapan">
+                      @if (e.actor; as a) {
+                        {{ a.displayName }}{{ ' ' }}
+                        @if (!filter().actorUserId) { <button type="button" class="btn btn-text actor-filter" [attr.aria-label]="'Yapan filtresi: ' + a.displayName" (click)="setActor(a.userId)">Bu kullanıcının işlemleri</button> }
+                      } @else { <span class="cell-muted">Sistem</span> }
+                    </td>
+                    <td class="c-full" data-l="Olay">
+                      @if (info(e.eventType); as i) {
+                        <span class="mv-type">{{ i.label }}</span>
+                        <span class="badge">{{ i.category }}</span>
+                      } @else {
+                        <code class="mono">{{ e.eventType }}</code>{{ ' ' }}<span class="muted">Bilinmeyen olay</span>
+                      }
+                    </td>
+                    <td data-l="Varlık">
+                      @if (entity(e); as v) {
+                        @if (v.link) { <a [routerLink]="v.link" [queryParams]="v.queryParams">{{ v.text }}</a> } @else { {{ v.text }} }
+                        @if (v.shortId) { {{ ' ' }}<code class="mono" [attr.title]="e.entityId">{{ v.shortId }}</code> }
+                      }
+                    </td>
+                    <td class="c-full" data-l="Değişiklik">
+                      @if (e.changes.length > 0) {
+                        <span class="audit-sum">{{ summary(e.changes[0]) }}</span>
+                        @if (e.changes.length > 1) { <span class="muted"> +{{ e.changes.length - 1 }}</span> }
+                      } @else { <span class="muted">Değer kaydı yok</span> }
+                    </td>
+                    <td class="c-full" data-l="">
+                      @if (hasDetail(e)) {
+                        <button type="button" class="btn btn-text" [attr.aria-expanded]="expanded().has(e.id)" [attr.aria-controls]="'ad-' + e.id" [attr.aria-label]="'Ayrıntı: ' + (info(e.eventType)?.label ?? e.eventType) + ', ' + clock(e.occurredAt)" (click)="toggleRow(e.id)">
+                          {{ expanded().has(e.id) ? 'Ayrıntıyı gizle' : 'Ayrıntı' }}
+                        </button>
+                      }
+                    </td>
+                  </tr>
+                  @if (expanded().has(e.id)) {
+                    <tr class="audit-detail" [id]="'ad-' + e.id">
+                      <td colspan="6">
+                        @if (e.changes.length > 0) {
+                          <dl class="audit-changes">
+                            @for (c of e.changes; track $index) {
+                              <div>
+                                <dt>@if (fieldLabel(c.field); as l) { {{ l }} } @else { <code class="mono">{{ c.field }}</code> }</dt>
+                                <dd><span class="muted">Önce</span>{{ ' ' }}<s class="muted">{{ fmt(c.field, c.old) }}</s>{{ ' ' }}<span aria-hidden="true">→</span>{{ ' ' }}<span class="muted">Sonra</span>{{ ' ' }}<strong>{{ fmt(c.field, c.new) }}</strong></dd>
+                              </div>
+                            }
+                          </dl>
+                        } @else if (valueless.includes(e.eventType)) {
+                          <p class="muted">Güvenlik gereği değer kaydedilmez.</p>
+                        }
+                        @if (e.traceId; as t) {
+                          <p class="muted">İzleme kodu{{ ' ' }}<code class="mono">{{ t }}</code>{{ ' ' }}<button type="button" class="btn btn-text" (click)="copy(t)">Kopyala</button></p>
+                        }
+                      </td>
+                    </tr>
+                  }
+                }
+              </tbody>
+            }
+          </table>
+        </div>
+        @if (!badFilter()) {
+          <div class="pager mv-foot">
+            @if (moreFailure()) { <span class="muted" role="alert">Daha eski kayıtlar yüklenemedi.</span> }
+            @if (nextCursor() !== null) {
+              <button type="button" class="btn" [attr.aria-disabled]="loadingMore() ? 'true' : null" (click)="loadMore()">
+                {{ loadingMore() ? 'Yükleniyor…' : moreFailure() ? 'Tekrar dene' : 'Daha fazla yükle' }}
+              </button>
+            } @else {
+              <span class="muted">Tüm kayıtlar gösterildi.</span>
+            }
+          </div>
+        }
+      </div>
+    }
+  }
+  <span class="sr-only" role="status" aria-live="polite">@for (a of [announce()]; track a.n) { {{ a.text }} }</span>
+</main>

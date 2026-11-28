@@ -1,0 +1,147 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Teslimler</h1>
+    <p class="page-sub">Depodan rafa yola çıkan sevkler. Yolda olanları sayarak teslim alın; eksik gelenler yönetici onayına gider.</p>
+  </header>
+
+  @if (dropped()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+  @if (flashMsg(); as f) { <div [class]="'alert ' + f.cls" [attr.role]="f.cls === 'alert-ok' ? 'status' : 'alert'">{{ f.text }}</div> }
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="seg-control seg-lg" role="radiogroup" aria-label="Görünüm" (keydown)="onLaneKey($event)">
+      <button id="lane-yolda" type="button" role="radio" [attr.aria-checked]="lane() === 'yolda'" [tabindex]="lane() === 'yolda' ? 0 : -1" (click)="setLane('yolda')">Yolda @if (counts().yolda !== null) { <span class="badge-count" [attr.aria-label]="counts().yolda + ' sevk yolda'">{{ counts().yolda }}</span> }</button>
+      <button id="lane-fark" type="button" role="radio" [attr.aria-checked]="lane() === 'fark'" [tabindex]="lane() === 'fark' ? 0 : -1" (click)="setLane('fark')">Fark var @if (counts().fark !== null) { <span class="badge-count" [class.lane-warn]="counts().fark! > 0" [attr.aria-label]="counts().fark + ' sevkte fark var'">{{ counts().fark }}</span> }</button>
+      <button id="lane-tumu" type="button" role="radio" [attr.aria-checked]="lane() === 'tumu'" [tabindex]="lane() === 'tumu' ? 0 : -1" (click)="setLane('tumu')">Tümü</button>
+    </div>
+    @if (lane() === 'tumu') {
+      <div class="status-pop">
+        <button type="button" class="filter-pill pop-btn" [class.is-set]="statuses().length > 0" aria-haspopup="true" [attr.aria-expanded]="popOpen()" aria-controls="f-status-pop"
+          (click)="popOpen.set(!popOpen())" (keydown.escape)="popOpen.set(false)">{{ pillLabel() }}</button>
+        @if (popOpen()) {
+          <div id="f-status-pop" class="pop-panel" (keydown.escape)="popOpen.set(false)">
+            <div class="pop-top"><button type="button" class="btn btn-text" (click)="clearStatuses()">Temizle</button></div>
+            <fieldset><legend>Durum</legend>
+              @for (s of durumOptions; track s) { <label class="check-row"><input type="checkbox" [checked]="isOn(s)" (change)="toggle(s)" />{{ status(s).label }}</label> }
+            </fieldset>
+          </div>
+        }
+      </div>
+      <div class="filter-pill">
+        <label for="f-sort">Sırala</label>
+        <select id="f-sort" (change)="onSort($any($event.target).value)">
+          @for (o of sorts; track o.value) { <option [value]="o.value" [selected]="sort() === o.value">{{ o.label }}</option> }
+        </select>
+      </div>
+    }
+    @if (requestId() !== null) { <span class="context-chip">Talep #{{ requestId() }} <button type="button" aria-label="Talep filtresini kaldır" (click)="removeContext('talep')">×</button></span> }
+    @if (variantId() !== null) { <span class="context-chip">Varyant #{{ variantId() }} <button type="button" aria-label="Varyant filtresini kaldır" (click)="removeContext('varyant')">×</button></span> }
+  </section>
+  <div class="sr-only" aria-live="polite">@if (state() === 'ready') { {{ totalCount() }} sevk }</div>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Sevkler yükleniyor">
+        <div class="skeleton" aria-hidden="true">
+          @for (n of [1, 2, 3, 4, 5, 6]; track n) { <div class="skeleton-row repl-skel"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="glass-card table-card fit">
+        @if (failure()?.kind === 'forbidden') {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg></span>
+            <p class="empty-title">Yetkiniz yok</p>
+            <p>Bu sayfayı görüntüleme yetkiniz yok.</p>
+          </div>
+        } @else {
+          <div class="alert alert-error" role="alert">
+            <span><strong>Sevkler yüklenemedi.</strong> {{ failure()?.message }}</span>
+            @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn" (click)="load()">Tekrar dene</button> }
+          </div>
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card table-card fit">
+        <div class="empty-state">
+          <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9h14v11M5 14.5h14M9 9V5.5h6V9" /></svg></span>
+          @if (lane() === 'yolda' && !requestId() && !variantId()) {
+            <p class="empty-title">Yolda sevk yok</p>
+            <p>Depodan çıkan ve teslim bekleyen sevk bulunmuyor.</p>
+          } @else if (lane() === 'fark' && !requestId() && !variantId()) {
+            <p class="empty-title">Çözülecek fark yok</p>
+            <p>Eksik gelen sevk yok.</p>
+          } @else if (filtered()) {
+            <p class="empty-title">Sevk bulunamadı</p>
+            <p>Filtreyi değiştirin.</p>
+            <button type="button" class="btn btn-text" (click)="clearAll()">Filtreyi temizle</button>
+          } @else {
+            <p class="empty-title">Henüz sevk yok</p>
+            <p>Depo bir talebi sevk ettiğinde burada görünür.</p>
+          }
+        </div>
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        <div class="table-wrap">
+          <table class="grid cards ship-list" aria-busy="false">
+            <caption class="sr-only">Sevk listesi</caption>
+            <thead>
+              <tr>
+                <th scope="col">Sevk</th>
+                <th scope="col">Ürün</th>
+                <th scope="col" class="c-req">Talep</th>
+                <th scope="col" class="num">Sevk edilen</th>
+                <th scope="col" class="num">Sayılan</th>
+                <th scope="col" class="num">Fark</th>
+                <th scope="col">Durum</th>
+                <th scope="col" class="c-time">Zaman</th>
+                <th scope="col" class="num"><span class="sr-only">Eylem</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (s of items(); track s.shipmentId) {
+                <tr [class.disc]="s.status === 'DISCREPANCY'" [class.is-new]="highlight() === s.shipmentId" [class.done]="s.status === 'RECEIVED' || s.status === 'RESOLVED'">
+                  <td class="c-full"><a class="row-title" [routerLink]="['/stok/ikmal', s.replenishmentRequestId]" [fragment]="'sevk-' + s.shipmentId">#{{ s.shipmentId }}</a></td>
+                  <td data-l="Ürün"><a class="p-name" [routerLink]="['/urunler', s.variantId]">{{ s.productFamilyName }}</a><span class="p-sku">{{ s.sku }}</span></td>
+                  <td class="c-req" data-l="Talep"><a [routerLink]="['/stok/ikmal', s.replenishmentRequestId]">#{{ s.replenishmentRequestId }}</a></td>
+                  <td class="num" data-l="Sevk edilen">{{ formatQuantity(s.quantity) }} {{ s.unit.code }}</td>
+                  <td class="num" data-l="Sayılan">{{ s.receivedQuantity === null ? '-' : formatQuantity(s.receivedQuantity) + ' ' + s.unit.code }}</td>
+                  <td class="num" data-l="Fark"><span [class.strong]="s.status === 'DISCREPANCY'">{{ isShort(s) ? formatQuantity(s.discrepancyQuantity!) + ' ' + s.unit.code : '-' }}</span></td>
+                  <td data-l="Durum"><app-shipment-status [status]="s.status" /></td>
+                  <td class="cell-muted c-time" data-l="Zaman">
+                    @if (s.status === 'IN_TRANSIT') { Sevk: <time [attr.datetime]="s.shippedAt" [attr.title]="formatDateTime(s.shippedAt)">{{ ageText(s.shippedAt) }} yolda</time> }
+                    @else if (s.receivedAt) { Teslim: <time [attr.datetime]="s.receivedAt">{{ formatDateTime(s.receivedAt) }}</time> }
+                    @else { <time [attr.datetime]="s.shippedAt">{{ formatDateTime(s.shippedAt) }}</time> }
+                  </td>
+                  <td class="num act" data-l="Eylem">
+                    @if (s.status === 'IN_TRANSIT' && canReceive()) {
+                      <button type="button" class="btn btn-primary btn-sm" [attr.aria-label]="'Sevk #' + s.shipmentId + ' teslim al, ' + s.productFamilyName" (click)="openDialog(s, 'receive')">Teslim al</button>
+                    } @else if (s.status === 'DISCREPANCY') {
+                      @if (canResolve()) { <button type="button" class="btn btn-primary btn-sm" [attr.aria-label]="'Sevk #' + s.shipmentId + ' farkı çöz, ' + s.productFamilyName" (click)="openDialog(s, 'resolve')">Farkı çöz</button> }
+                      @else { <span class="muted">Yönetici bekleniyor</span> }
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (totalPages() > 1) {
+          <nav class="pager" aria-label="Sayfalama">
+            <span class="muted pager-count" role="status">{{ totalCount() }} sevk</span>
+            <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+            <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+            <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+          </nav>
+        } @else {
+          <p class="muted pager-count count-foot" role="status">{{ totalCount() }} sevk</p>
+        }
+      </div>
+    }
+  }
+
+  @if (dlg(); as d) { <app-ship-dialog [shipment]="d.s" [mode]="d.mode" (finished)="onFinished($event)" /> }
+</main>

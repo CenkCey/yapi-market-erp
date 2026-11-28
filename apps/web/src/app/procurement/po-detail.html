@@ -1,0 +1,185 @@
+<main id="main" class="po-page">
+@switch (state()) {
+  @case ('loading') {
+    <div class="glass-card proc-panel" role="status" aria-busy="true" aria-label="Sipariş yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+  }
+  @case ('notFound') {
+    <div class="glass-card proc-panel"><div class="empty-state"><p class="empty-title">Bu sipariş bulunamadı</p><button type="button" class="btn btn-text" (click)="back()">Listeye dön</button></div></div>
+  }
+  @case ('error') {
+    <div class="alert alert-error" role="alert"><span>{{ loadMessage() }}</span> <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> <button type="button" class="btn btn-text" (click)="back()">Listeye dön</button></div>
+  }
+  @default {
+    @if (po(); as p) {
+      <section class="glass-card proc-panel po-panel" aria-labelledby="po-title">
+        <div class="card-head proc-head">
+          <button type="button" class="btn btn-text" (click)="back()">← Siparişler</button>
+          <h2 id="po-title" tabindex="-1">Sipariş #{{ p.purchaseOrderId }}</h2>
+          <p class="proc-sub">
+            {{ p.supplier.name }} <span class="chip-code code">{{ p.supplier.code }}</span> @if (!p.supplier.isActive) { <span class="badge badge-warn">Pasif</span> }
+            <span class="badge" [class]="status(p.status).cls">{{ status(p.status).label }}</span>
+          </p>
+          <p class="muted">{{ p.createdBy.displayName }} tarafından <time [attr.datetime]="p.createdAt">{{ when(p.createdAt) }}</time> oluşturuldu.</p>
+          <p class="po-actions">
+            <button type="button" class="btn btn-sm" (click)="refresh()">Yenile</button>
+            @if (open() && canReceive()) { <a class="btn btn-primary" [routerLink]="['/tedarik/siparisler', p.purchaseOrderId, 'mal-kabul']">Mal kabul</a> }
+            @if (open() && canClose()) { <button type="button" class="btn btn-danger-ghost" (click)="openClose()">Siparişi kapat</button> }
+          </p>
+        </div>
+
+        @if (notice(); as n) { <div class="alert" [class.alert-ok]="p.status !== 'CANCELLED'" [class.alert-info]="p.status === 'CANCELLED'" role="status">{{ n }}
+          @if (p.status === 'CANCELLED' || p.status === 'CLOSED_SHORT') { <span>Eşik altındaki ürünler için yeni talepler <a routerLink="/tedarik/talepler">Satın alma taleplerinde</a> görünebilir.</span> }
+        </div> }
+        @if (staleNote(); as s) { <div class="alert alert-warn" role="alert"><span>{{ s }}</span> <button type="button" class="btn btn-text" (click)="refresh()">Güncel hali yükle</button></div> }
+
+        @if (p.status === 'CANCELLED' || p.status === 'CLOSED_SHORT') {
+          <div class="alert alert-info proc-banner"><div class="alert-body">
+            <b>{{ status(p.status).label }}</b>
+            <span class="alert-meta">{{ p.closedBy?.displayName }}{{ p.closedAt ? ', ' + when(p.closedAt) : '' }}</span>
+            @if (p.closeReason) { <blockquote class="proc-reason">{{ p.closeReason }}</blockquote> }
+          </div></div>
+        } @else if (p.status === 'COMPLETED') {
+          <div class="alert alert-ok" role="status">Tüm kalemler teslim alındı.</div>
+        }
+
+        <section class="ship-card" aria-labelledby="ship-title">
+          <div class="ship-head">
+            <h3 id="ship-title">Sevkiyat</h3>
+            @if (!shipEdit() && open() && canShip()) { <button type="button" id="ship-edit-btn" class="btn btn-sm" (click)="openShip()">Sevkiyatı düzenle</button> }
+          </div>
+          <p class="ship-saved" role="status">{{ shipNote() }}</p>
+          @if (!shipEdit()) {
+            <ol class="ship-track" role="img" [attr.aria-label]="'Sevkiyat: ' + shipView(p.shipmentStatus).label + (p.expectedDeliveryDate ? ', beklenen teslim ' + dateOnly(p.expectedDeliveryDate) : '') + (p.status === 'COMPLETED' ? ', teslim alındı' : p.status === 'PARTIALLY_RECEIVED' ? ', kısmen teslim alındı' : '')">
+              <li class="on"><span class="node" aria-hidden="true"></span>Sipariş verildi</li>
+              <li [class.on]="p.shipmentStatus === 'IN_TRANSIT'"><span class="node" aria-hidden="true"></span>Yolda</li>
+              <li [class.on]="p.status === 'COMPLETED'" [class.half]="p.status === 'PARTIALLY_RECEIVED'"><span class="node" aria-hidden="true"></span>Teslim alındı{{ p.status === 'PARTIALLY_RECEIVED' ? ' (kısmen)' : '' }}</li>
+            </ol>
+            <p class="ship-facts">
+              <span class="badge" [class]="shipView(p.shipmentStatus).cls">{{ shipView(p.shipmentStatus).label }}</span>
+              @if (p.expectedDeliveryDate; as d) {
+                <span [title]="d">Beklenen teslim: {{ dateOnly(d) }}</span>
+                @if (timing().kind === 'late') { <span class="badge badge-warn" [title]="d">Gecikti · {{ timing().days }} gün</span> }
+                @else if (timing().kind === 'today') { <span class="badge badge-info">Bugün bekleniyor</span> }
+              } @else { <span class="muted">Tarih bildirilmedi</span> }
+            </p>
+            @if (!open()) { <p class="muted">Sipariş kapandığı için değiştirilemez.</p> }
+          } @else {
+            <form class="ship-form" (submit)="saveShip($event)" novalidate [attr.aria-busy]="shipSaving()">
+              @if (shipFailure(); as f) {
+                <div class="alert alert-warn" role="alert"><span>{{ f.message }}</span>
+                  @if (f.tag !== 'forbidden' && f.tag !== 'csrf') { <button type="button" class="btn btn-sm" (click)="reloadShip()">Güncel hali yükle</button> }
+                </div>
+              }
+              <fieldset class="ship-radios">
+                <legend>Sevkiyat durumu</legend>
+                @for (o of ['AWAITING_SHIPMENT', 'IN_TRANSIT']; track o) {
+                  <label class="ship-radio"><input type="radio" name="ship-status" [value]="o" [checked]="shipStatus() === o" (change)="shipStatus.set(o)" /> {{ shipView(o).label }}</label>
+                }
+              </fieldset>
+              <div class="field">
+                <label for="ship-date">Beklenen teslim tarihi (isteğe bağlı)</label>
+                <input id="ship-date" type="date" [value]="shipDate()" (input)="setShipDate($any($event.target).value)" [attr.min]="minDate" [attr.max]="maxDate" [attr.aria-invalid]="shipDateError() ? 'true' : null" aria-describedby="ship-date-err" />
+                <span class="proc-presets">@for (q of quick; track q[0]) { <button type="button" class="btn btn-sm" (click)="quickDate(q[1])">{{ q[0] }}</button> }
+                  @if (shipDate()) { <button type="button" class="btn btn-sm" (click)="setShipDate('')">Tarihi temizle</button> }</span>
+                <span id="ship-date-err" class="field-error" role="alert">@if (shipDateError(); as e) { {{ e }} }</span>
+              </div>
+              <div class="ship-acts">
+                <button type="submit" class="btn btn-primary" [class.is-busy]="shipSaving()" [disabled]="shipSaving()">{{ shipSaving() ? 'Kaydediliyor…' : 'Kaydet' }}</button>
+                <button type="button" class="btn" [disabled]="shipSaving()" (click)="cancelShip()">Vazgeç</button>
+              </div>
+            </form>
+          }
+          <p class="helper">Bu bilgi tedarikçinin bildirdiğine dayanır ve elle girilir. Stok bu alanla değişmez; teslim alma ayrıca kaydedilir.</p>
+        </section>
+
+        <div class="card-body">
+          <p class="po-summary">
+            <span class="po-stat"><b>{{ p.lines.length }}</b> Kalem</span>
+            @if (totals(); as t) {
+              <span class="po-stat"><b>{{ fq(t.ordered) }}</b> Sipariş edilen ({{ t.unit }})</span><span class="po-stat"><b>{{ fq(t.received) }}</b> Teslim alınan</span>
+              <span class="po-stat"><b>{{ fq(t.closed) }}</b> Kapatılan</span><span class="po-stat"><b>{{ fq(t.open) }}</b> Açık</span>
+            }
+          </p>
+          <div class="table-wrap">
+            <table class="grid cards po-lines">
+              <caption class="sr-only">Sipariş kalemleri</caption>
+              <thead><tr><th scope="col">Ürün</th><th scope="col" class="num">Sipariş</th><th scope="col" class="num">Teslim</th><th scope="col" class="num">Kapatılan</th><th scope="col" class="num">Açık</th><th scope="col">Durum</th></tr></thead>
+              <tbody>
+                @for (l of p.lines; track l.lineId) {
+                  <tr>
+                    <td data-l="Ürün">
+                      @if (canCatalog()) { <a class="proc-link" [routerLink]="['/urunler', l.variantId]">{{ l.productFamilyName }}</a> } @else { <b>{{ l.productFamilyName }}</b> }
+                      <span class="proc-sub"><span class="chip-code code">{{ l.sku }}</span> <span class="muted">#{{ l.variantId }} · {{ l.unit.name }}</span>
+                        <a [routerLink]="['/tedarik/talepler', l.procurementRequestId]">Talep #{{ l.procurementRequestId }}</a></span>
+                    </td>
+                    <td data-l="Sipariş" class="num">{{ fq(l.orderedQuantity) }}</td>
+                    <td data-l="Teslim" class="num">{{ fq(l.receivedQuantity) }}</td>
+                    <td data-l="Kapatılan" class="num">{{ fq(l.closedQuantity) }}</td>
+                    <td data-l="Açık" class="num"><b>{{ fq(l.openQuantity) === '0' ? '—' : fq(l.openQuantity) }}</b></td>
+                    <td data-l="Durum">
+                      <span class="line-bar" role="img" [attr.aria-label]="'Sipariş ' + fq(l.orderedQuantity) + ', teslim ' + fq(l.receivedQuantity) + ', kapatılan ' + fq(l.closedQuantity) + ', açık ' + fq(l.openQuantity) + ' ' + l.unit.name.toLowerCase()">
+                        <span class="lb-recv" [style.width.%]="bar(l).received"></span><span class="lb-closed" [style.width.%]="bar(l).closed"></span>
+                      </span>
+                      <span class="po-bar-text">{{ fq(l.receivedQuantity) }} / {{ fq(l.orderedQuantity) }}@if (fq(l.closedQuantity) !== '0') { · Kapatıldı {{ fq(l.closedQuantity) }} }</span>
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        </div>
+      </section>
+
+      @if (closeOpen()) {
+        <div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestClose()">
+          <form class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="po-close-title" appModal [busy]="closing()" [attr.aria-busy]="closing()" [attr.inert]="confirmDiscard() ? '' : null" (dismissed)="requestClose()" (submit)="submitClose($event)" novalidate>
+            <div class="modal-head"><h2 id="po-close-title">Sipariş #{{ p.purchaseOrderId }} kapatılsın mı?</h2></div>
+            <p class="muted">{{ p.supplier.name }} · {{ p.lines.length }} kalem</p>
+            @if (closeFailure(); as f) {
+              <div class="alert alert-error" role="alert"><span>{{ f.message }}</span> @if (f.sameKey) { <button type="button" class="btn btn-text" (click)="submitClose()">Tekrar dene</button> }</div>
+            }
+            <p class="po-outcome"><span class="badge" [class]="outcome() === 'cancelled' ? 'badge-off' : 'badge-warn'">Sonuç: {{ outcome() === 'cancelled' ? 'İptal edildi' : 'Eksik kapatıldı' }}</span>
+              {{ outcome() === 'cancelled' ? 'Hiçbir kalem teslim alınmadığı için sipariş iptal edilir.' : 'Teslim alınanlar kalır; teslim alınmayan miktardan vazgeçilir.' }}</p>
+            <div class="alert alert-warn"><div class="alert-body">
+              <b>Bu işlem geri alınamaz.</b>
+              <ul class="po-list">
+                <li>Açık miktarlar 'Yolda' sayılmaz.</li>
+                <li>Depo dengesi yeniden hesaplanır; ürün yine eşiğin altındaysa yeni bir satın alma talebi açılır.</li>
+                <li>Tek tek kalem kapatılamaz; kapatma tüm siparişi kapsar.</li>
+                <li>Stok hareket etmez.</li>
+              </ul>
+            </div></div>
+            <div class="table-wrap">
+              <table class="grid po-preview">
+                <caption class="sr-only">Vazgeçilecek miktarlar</caption>
+                <thead><tr><th scope="col">Ürün</th><th scope="col" class="num">Teslim</th><th scope="col" class="num">Vazgeçilecek</th></tr></thead>
+                <tbody>@for (l of p.lines; track l.lineId) { <tr><td>{{ l.productFamilyName }} <span class="chip-code code">{{ l.sku }}</span></td><td class="num">{{ fq(l.receivedQuantity) }}</td><td class="num">{{ fq(l.openQuantity) }} {{ l.unit.name }}</td></tr> }</tbody>
+              </table>
+            </div>
+            <div class="field">
+              <label for="po-reason">Kapatma gerekçesi <span aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span></label>
+              <textarea id="po-reason" rows="4" data-autofocus [maxLength]="reasonMax" [value]="reason()" (input)="setReason($any($event.target).value)" [attr.aria-invalid]="reasonError() ? 'true' : null" aria-describedby="po-reason-help po-reason-err"></textarea>
+              <span id="po-reason-help" class="helper">Gerekçe sipariş geçmişinde herkese görünür. ({{ reason().length }} / {{ reasonMax }})</span>
+              <span class="proc-presets">@for (x of presets; track x) { <button type="button" class="btn btn-sm" (click)="setReason(x)">{{ x }}</button> }</span>
+              <span id="po-reason-err" class="field-error" role="alert">@if (reasonError(); as e) { {{ e }} }</span>
+            </div>
+            <div class="modal-acts">
+              <button type="button" class="btn" [disabled]="closing()" (click)="requestClose()">Vazgeç</button>
+              <button type="submit" class="btn btn-danger" [class.is-busy]="closing()" [disabled]="closing() || reason().trim() === '' || closeFailure()?.tag === 'keyReused'">{{ closing() ? 'Kapatılıyor…' : 'Siparişi kapat' }}</button>
+            </div>
+          </form>
+          @if (confirmDiscard()) {
+            <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="po-discard-title" appModal (dismissed)="confirmDiscard.set(false)">
+              <div class="modal-head"><h2 id="po-discard-title">Gerekçe atılsın mı?</h2></div>
+              <div class="modal-acts">
+                <button type="button" class="btn btn-primary" data-autofocus (click)="confirmDiscard.set(false)">Yazmaya devam et</button>
+                <button type="button" class="btn btn-danger" (click)="discard()">Gerekçeyi at</button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    }
+  }
+}
+</main>

@@ -1,0 +1,103 @@
+<main id="main">
+  <a class="back-link" routerLink="/urunler"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Ürünler</a>
+  <header class="page-head">
+    <h1>{{ isEdit() ? 'Ürün ailesini düzenle' : 'Yeni ürün ailesi' }}</h1>
+    @if (canManage() && familyId(); as id) {
+      <div class="head-actions"><a class="btn" [routerLink]="['/urunler/aile', id, 'varyant', 'yeni']">Varyant ekle</a></div>
+    }
+    <p class="page-sub">Satılan kalemler (SKU) aileye varyant olarak eklenir.</p>
+  </header>
+
+  @if (!canManage()) {
+    <div class="alert alert-error" role="alert"><strong>Yetkiniz yok.</strong> Ürün oluşturma ve düzenleme yalnızca Yönetici içindir.</div>
+  } @else {
+    @switch (state()) {
+      @case ('loading') {
+        <div class="glass-card card-form" role="status" aria-busy="true" aria-label="Yükleniyor">
+          <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+        </div>
+      }
+      @case ('error') {
+        <div class="alert alert-error" role="alert">
+          <span><strong>Yüklenemedi.</strong> {{ loadFailure()?.kind === 'notFound' ? 'Ürün ailesi bulunamadı.' : loadFailure()?.message }}</span>
+          <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button>
+        </div>
+      }
+      @default {
+        <form class="glass-card card-form" (submit)="submit($event)" novalidate [attr.aria-busy]="submitting()">
+          <div class="card-head">
+            <div>
+              <h2>Aile bilgileri</h2>
+              <p>Aile; ad, kategori ve isteğe bağlı marka taşır.</p>
+            </div>
+          </div>
+          <div class="card-body">
+            @if (failure(); as f) {
+              <div class="alert alert-error" role="alert" id="form-error">
+                <span>{{ f.message }}</span>
+                @if (f.conflict === 'stale') {
+                  <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button>
+                }
+              </div>
+            }
+            @if (saved()) {
+              <div class="alert alert-ok" role="status">Değişiklikler kaydedildi.</div>
+            }
+
+            <div class="field">
+              <label for="fam-name">Ürün adı</label>
+              <input id="fam-name" type="text" maxlength="200" [value]="name()" (input)="name.set($any($event.target).value)"
+                [attr.aria-invalid]="err('name') ? 'true' : null" [attr.aria-describedby]="err('name') ? 'fam-name-err' : null" />
+              @if (err('name'); as e) { <span class="field-error" id="fam-name-err">{{ e }}</span> }
+            </div>
+
+            <div class="field">
+              <label for="fam-cat">Kategori</label>
+              <select id="fam-cat" [class.is-empty]="categoryId() === ''" (change)="categoryId.set($any($event.target).value)"
+                [attr.aria-invalid]="err('categoryId') ? 'true' : null" [attr.aria-describedby]="err('categoryId') ? 'fam-cat-err' : null">
+                <option value="" disabled hidden [selected]="categoryId() === ''">Seçin…</option>
+                @for (c of categories(); track c.categoryId) {
+                  <option [value]="c.categoryId" [selected]="categoryId() === '' + c.categoryId">{{ c.name }}</option>
+                }
+              </select>
+              @if (err('categoryId'); as e) { <span class="field-error" id="fam-cat-err">{{ e }}</span> }
+            </div>
+
+            <div class="field">
+              <div class="label-row">
+                @if (newBrand() === null) {
+                  <label for="fam-brand">Marka <span class="opt">(isteğe bağlı)</span></label>
+                } @else {
+                  <label for="fam-newbrand">Yeni marka adı</label>
+                }
+                <button type="button" class="btn btn-text btn-sm" (click)="toggleNewBrand()" [attr.aria-expanded]="newBrand() !== null">
+                  {{ newBrand() === null ? '+ Yeni marka' : 'Vazgeç' }}
+                </button>
+              </div>
+              @if (newBrand() === null) {
+                <select id="fam-brand" (change)="brandId.set($any($event.target).value)" [attr.aria-invalid]="err('brandId') ? 'true' : null">
+                  <option value="" [selected]="brandId() === ''">Markasız</option>
+                  @for (b of brands(); track b.brandId) {
+                    <option [value]="b.brandId" [selected]="brandId() === '' + b.brandId">{{ b.name }}</option>
+                  }
+                </select>
+                @if (err('brandId'); as e) { <span class="field-error">{{ e }}</span> }
+              } @else {
+                <input id="fam-newbrand" type="text" maxlength="100" [value]="newBrand()" (input)="newBrand.set($any($event.target).value)"
+                  [attr.aria-invalid]="err('newBrand') ? 'true' : null" [attr.aria-describedby]="err('newBrand') ? 'fam-newbrand-err' : 'fam-newbrand-hint'" />
+                @if (err('newBrand'); as e) { <span class="field-error" id="fam-newbrand-err">{{ e }}</span> }
+                <span class="helper" id="fam-newbrand-hint">Marka, ürün ailesiyle birlikte kaydedilir.</span>
+              }
+            </div>
+          </div>
+          <div class="card-foot">
+            <a class="btn" routerLink="/urunler">Vazgeç</a>
+            <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">
+              {{ isEdit() ? 'Kaydet' : 'Aileyi oluştur ve varyant ekle' }}
+            </button>
+          </div>
+        </form>
+      }
+    }
+  }
+</main>

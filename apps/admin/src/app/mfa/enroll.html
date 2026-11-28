@@ -1,0 +1,57 @@
+<section class="page narrow">
+  <form class="card" novalidate [attr.aria-busy]="busy()" (submit)="$event.preventDefault(); step() === 'A' ? start() : step() === 'B' ? confirm() : finish()">
+    <h1 #heading tabindex="-1">İki adımlı doğrulama kurulumu</h1>
+    <p role="status" class="muted small">{{ copied() ? "Kopyalandı." : "" }}</p>
+    <div role="alert" class="alert-slot">
+      @if (alert(); as a) {
+        <div [class]="'alert alert-' + a.kind">{{ a.text }} @if (a.trace) { <span class="muted">Kod: {{ a.trace }}</span> }</div>
+      }
+    </div>
+    @if (step() === 'A') {
+      @if (session.user()?.mfaEnabled) {
+        <p class="alert alert-info">İki adımlı doğrulama bu hesapta zaten açık.</p>
+      } @else {
+        <p class="muted">Adım 1/3. Hesabınızı korumak için doğrulayıcı uygulama (ör. Google Authenticator) kurulması gerekir. Devam etmek için mevcut şifrenizi girin.</p>
+        <div class="field">
+          <label for="mfaPassword">Mevcut şifre</label>
+          <input #field id="mfaPassword" name="currentPassword" type="password" autocomplete="current-password" maxlength="128"
+            [value]="password()" (input)="password.set($any($event.target).value)"
+            [attr.aria-invalid]="fieldError() ? 'true' : null" [attr.aria-describedby]="fieldError() ? 'fErr' : null" />
+          @if (fieldError()) { <p id="fErr" class="field-error" role="alert">{{ fieldError() }}</p> }
+        </div>
+        <button type="submit" class="btn btn-primary block" [attr.aria-disabled]="busy()">{{ busy() ? 'Kontrol ediliyor…' : 'Devam' }}</button>
+      }
+    } @else if (step() === 'B') {
+      @if (enrollment(); as e) {
+        <p class="muted">Adım 2/3. Doğrulayıcı uygulamanızda bağlantı veya anahtarla hesap ekleyin. Bu bilgiler yalnızca bir kez gösterilir.</p>
+        <div class="field">
+          <label for="otpauth">Kurulum bağlantısı</label>
+          <input id="otpauth" type="text" readonly [value]="e.otpauthUri" autocomplete="off" spellcheck="false" />
+          <button type="button" class="btn btn-secondary" (click)="copy(e.otpauthUri, 'uri')">{{ copied() === 'uri' ? 'Kopyalandı' : 'Bağlantıyı kopyala' }}</button>
+        </div>
+        <div class="field">
+          <label for="manualKey">Elle giriş anahtarı</label>
+          <input id="manualKey" type="text" readonly [value]="keyGroups()" autocomplete="off" spellcheck="false" />
+          <button type="button" class="btn btn-secondary" (click)="copy(e.manualKey, 'key')">{{ copied() === 'key' ? 'Kopyalandı' : 'Anahtarı kopyala' }}</button>
+        </div>
+        <div class="field">
+          <label for="mfaCode">Uygulamadaki 6 haneli kod</label>
+          <input #field id="mfaCode" name="code" type="text" inputmode="numeric" autocomplete="one-time-code" maxlength="6" pattern="[0-9]*"
+            [value]="code()" (input)="code.set($any($event.target).value)"
+            [attr.aria-invalid]="fieldError() ? 'true' : null" [attr.aria-describedby]="fieldError() ? 'fErr' : null" />
+          @if (fieldError()) { <p id="fErr" class="field-error" role="alert">{{ fieldError() }}</p> }
+        </div>
+        <button type="submit" class="btn btn-primary block" [attr.aria-disabled]="busy()">{{ busy() ? 'Doğrulanıyor…' : 'Doğrula ve etkinleştir' }}</button>
+        <button type="button" class="btn btn-ghost" (click)="restart()">Baştan başla</button>
+      }
+    } @else {
+      <p class="alert alert-warn">Adım 3/3. Kurtarma kodlarınızı şimdi kaydedin. Bir daha gösterilmez; her kod yalnızca bir kez kullanılır.</p>
+      <ul id="recoveryCodes" class="recovery-codes">
+        @for (c of recoveryCodes(); track c) { <li><code>{{ c }}</code></li> }
+      </ul>
+      <button type="button" class="btn btn-secondary" (click)="copy((recoveryCodes() ?? []).join('\n'), 'codes')">{{ copied() === 'codes' ? 'Kopyalandı' : 'Kodları kopyala' }}</button>
+      <label class="check"><input id="saved" type="checkbox" [checked]="saved()" (change)="saved.set($any($event.target).checked)" /> Kurtarma kodlarını güvenli bir yere kaydettim</label>
+      <button type="submit" class="btn btn-primary block" [disabled]="!saved()">Kaydettim, devam et</button>
+    }
+  </form>
+</section>

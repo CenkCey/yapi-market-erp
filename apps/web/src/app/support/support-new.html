@@ -1,0 +1,71 @@
+<main id="main">
+  <a class="back-link" routerLink="/destek">← Taleplere dön</a>
+  <header class="page-head">
+    <h1>Yeni destek talebi</h1>
+    <p class="page-sub">Ne olduğunu kısaca yazın, destek ekibi buradan yanıtlar.</p>
+  </header>
+
+  <form class="glass-card sp-form" novalidate (submit)="submit($event)" [attr.aria-busy]="submitting()">
+    @if (rateMinutes(); as m) {
+      <div class="alert alert-info" role="status">Bir saat içinde çok fazla talep gönderdiniz. {{ m }} dakika sonra tekrar deneyebilirsiniz. Acil bir durum varsa mevcut taleplerinize yanıt yazın.</div>
+    }
+    @if (uncertain()) {
+      <div class="alert alert-error" role="alert">Gönderilemedi, bağlantıyı kontrol edin. Talebiniz oluşmuş olabilir; göndermeden önce <a routerLink="/destek">Taleplerim listesine</a> bakın. Yeniden göndermek için bir alanı düzenleyin.</div>
+    }
+    @if (message(); as m) { <div class="alert alert-error" role="alert"><span>{{ m }}</span>@if (traceId(); as t) { <span class="muted"> Kod: {{ t }}</span> }</div> }
+
+    <fieldset class="field sp-cat">
+      <legend>Konu türü</legend>
+      <div class="sp-tiles" role="radiogroup" aria-label="Konu türü" [attr.aria-describedby]="errors().category ? 'sp-cat-err' : null">
+        @for (c of categories; track c) {
+          <button type="button" role="radio" class="sp-tile" [id]="'sp-cat-' + c" [attr.aria-checked]="draft().category === c"
+            [attr.tabindex]="draft().category === c || (!draft().category && $first) ? 0 : -1" (click)="edit({ category: c })" (keydown)="pickCategory($event, draft().category)">
+            @if (draft().category === c) { <span aria-hidden="true">✓ </span> }{{ categoryLabels[c] }}
+          </button>
+        }
+      </div>
+      @if (errors().category; as e) { <span class="field-error" id="sp-cat-err">{{ e }}</span> }
+    </fieldset>
+
+    <div class="field">
+      <label for="sp-title">Başlık</label>
+      <input id="sp-title" type="text" autocomplete="off" [value]="draft().title" (input)="edit({ title: $any($event.target).value })" (keydown.enter)="$event.preventDefault()"
+        [attr.aria-invalid]="errors().title ? 'true' : null" aria-describedby="sp-title-help sp-title-err" />
+      <span class="helper" id="sp-title-help">Kısaca ne oldu?@if (draft().title.length >= 100) { <span aria-live="off"> {{ draft().title.length }}/{{ titleMax }}</span> }</span>
+      @if (errors().title; as e) { <span class="field-error" id="sp-title-err">{{ e }}</span> }
+    </div>
+
+    <div class="field">
+      <label for="sp-body">Açıklama</label>
+      <textarea id="sp-body" rows="6" [value]="draft().body" (input)="edit({ body: $any($event.target).value })"
+        [attr.aria-invalid]="errors().body ? 'true' : null" aria-describedby="sp-body-help sp-body-err"></textarea>
+      <span class="helper" id="sp-body-help">Ne yapmaya çalışıyordunuz, ne oldu? Hangi ürün veya Varyant No ile ilgili?@if (draft().body.length >= 3600) { <span aria-live="off"> {{ draft().body.length }}/{{ bodyMax }}</span> }</span>
+      @if (errors().body; as e) { <span class="field-error" id="sp-body-err">{{ e }}</span> }
+    </div>
+
+    <div class="field">
+      <span id="sp-prio-label">Öncelik</span>
+      <div class="seg-control" role="radiogroup" aria-labelledby="sp-prio-label">
+        @for (p of priorities; track p) {
+          <button type="button" role="radio" [attr.aria-checked]="draft().priority === p" (click)="edit({ priority: p })">{{ priorityLabels[p] }}</button>
+        }
+      </div>
+      <span class="helper">Yüksek: işiniz durdu veya veri yanlış görünüyor.</span>
+    </div>
+
+    <details class="sp-tech">
+      <summary>Teknik bilgi eklenecek</summary>
+      <ul>
+        <li>Uygulama: web</li>
+        <li>Sayfa: /destek/yeni</li>
+        @if (traceId(); as t) { <li>Son hata kodu: <span [attr.title]="t">{{ t.slice(0, 12) }}…</span></li> }
+      </ul>
+      <p class="muted">Bu bilgiler sorunu bulmamız için otomatik eklenir. Şifre ve kişisel veri içermez.</p>
+    </details>
+
+    <div class="form-actions">
+      <a class="btn btn-ghost" routerLink="/destek">Vazgeç</a>
+      <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [attr.aria-disabled]="canSubmit() ? null : 'true'">{{ submitting() ? 'Gönderiliyor…' : 'Talebi gönder' }}</button>
+    </div>
+  </form>
+</main>

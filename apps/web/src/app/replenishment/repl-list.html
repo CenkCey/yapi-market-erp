@@ -1,0 +1,138 @@
+<main id="main">
+  <header class="page-head">
+    <h1>İkmal talepleri @if (state() === 'ready' || state() === 'empty') { <span class="badge-count" [attr.aria-label]="totalCount() + ' talep'">{{ totalCount() }}</span> }</h1>
+    <p class="page-sub">Raf stoğu minimumun altına indiğinde sistem otomatik talep açar.@if (canFulfil()) { Depo bu taleplerden stok ayırır ve sevk eder. }@if (canReceive()) { <a routerLink="/stok/teslimler">Yoldaki sevkler için Teslimler sayfasına gidin.</a> }</p>
+  </header>
+
+  <section class="filters" aria-label="Filtreler">
+    @if (canFulfil()) {
+      <div class="seg-control" role="radiogroup" aria-label="Görünüm" (keydown)="onViewKey($event)">
+        <button type="button" role="radio" [attr.aria-checked]="view() === 'queue'" [tabindex]="view() === 'all' ? -1 : 0" (click)="setView('queue')">Depo kuyruğu</button>
+        <button type="button" role="radio" [attr.aria-checked]="view() === 'all'" [tabindex]="view() === 'all' ? 0 : -1" (click)="setView('all')">Tüm talepler</button>
+      </div>
+    }
+    <div class="status-pop" (focusout)="popFocusOut($event)">
+      <button type="button" class="filter-pill pop-btn" [class.is-set]="selected().length > 0" aria-haspopup="true" [attr.aria-expanded]="popOpen()" aria-controls="f-status-pop"
+        (click)="popOpen.set(!popOpen())" (keydown.escape)="popOpen.set(false)">{{ pillLabel() }}</button>
+      @if (popOpen()) {
+        <div id="f-status-pop" class="pop-panel" (keydown.escape)="popOpen.set(false)">
+          <div class="pop-top">
+            <button type="button" class="btn btn-text" (click)="openOnly()">Açık olanlar</button>
+            <button type="button" class="btn btn-text" (click)="clear()">Temizle</button>
+          </div>
+          <fieldset><legend>Açık</legend>
+            @for (s of open; track s) { <label class="check-row"><input type="checkbox" [checked]="isOn(s)" (change)="toggle(s)" />{{ statusLabel(s) }}</label> }
+          </fieldset>
+          <fieldset><legend>Kapalı</legend>
+            @for (s of closed; track s) { <label class="check-row"><input type="checkbox" [checked]="isOn(s)" (change)="toggle(s)" />{{ statusLabel(s) }}</label> }
+          </fieldset>
+        </div>
+      }
+    </div>
+    <div class="filter-pill">
+      <label for="f-sort">Sırala</label>
+      <select id="f-sort" (change)="onSort($any($event.target).value)">
+        @for (o of sorts; track o.value) { <option [value]="o.value" [selected]="sort() === o.value">{{ o.label }}</option> }
+      </select>
+    </div>
+  </section>
+  <div class="sr-only" aria-live="polite">@if (state() === 'ready') { {{ items().length }} talep gösteriliyor }</div>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="İkmal talepleri yükleniyor">
+        <div class="skeleton" aria-hidden="true">
+          @for (n of [1, 2, 3]; track n) { <div class="skeleton-row repl-skel"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="glass-card table-card fit">
+        @if (failure()?.kind === 'forbidden') {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg></span>
+            <p class="empty-title">Yetkiniz yok</p>
+            <p>İkmal taleplerini görüntüleme izniniz bulunmuyor.</p>
+          </div>
+        } @else {
+          <div class="alert alert-error" role="alert">
+            <span><strong>İkmal talepleri yüklenemedi.</strong> {{ failure()?.message }}</span>
+            @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+          </div>
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card table-card fit">
+        <div class="empty-state">
+          <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9h14v11M5 14.5h14M9 9V5.5h6V9M12 17.5v-6M9.5 14l2.5-2.5 2.5 2.5" /></svg></span>
+          @if (selected().length === 0) {
+            <p class="empty-title">Henüz ikmal talebi yok</p>
+            <p>Raf stoğu minimumun altına düştüğünde talepler burada otomatik görünür.</p>
+          } @else if (view() === 'queue') {
+            <p class="empty-title">Depo kuyruğunda talep yok</p>
+            <p>Hazırlanacak veya sevk bekleyen talep bulunmuyor.</p>
+            <button type="button" class="btn btn-text" (click)="clear()">Tüm talepleri göster</button>
+          } @else {
+            <p class="empty-title">Bu filtreyle talep yok</p>
+            <p>Başka bir durum seçin.</p>
+            <button type="button" class="btn btn-text" (click)="clear()">Filtreleri temizle</button>
+          }
+        </div>
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        <div class="table-wrap">
+          <table class="grid cards repl-grid">
+            <caption class="sr-only">İkmal talepleri</caption>
+            <colgroup><col class="c-no" /><col /><col class="c-qty" /><col class="c-trig" /><col class="c-date" /><col class="c-st" /><col class="c-chev" /></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Talep #</th>
+                <th scope="col">Ürün</th>
+                <th scope="col" class="num">Miktar</th>
+                <th scope="col" class="c-trig">{{ view() === 'queue' ? 'Bekleme' : 'Tetikleyici' }}</th>
+                <th scope="col">Oluşturma</th>
+                <th scope="col">Durum</th>
+                <th scope="col"><span class="sr-only">Detay</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (r of items(); track r.replenishmentRequestId) {
+                <tr class="row-link" (click)="onRowClick($event, r.replenishmentRequestId)">
+                  <td class="c-full"><a class="row-title" [routerLink]="['/stok/ikmal', r.replenishmentRequestId]">#{{ r.replenishmentRequestId }}</a></td>
+                  <td data-l="Ürün"><span class="p-name">{{ r.productFamilyName }}@if (!r.isActive) { <span class="badge badge-off">Pasif</span> }</span><span class="p-sku">{{ r.sku }}</span></td>
+                  <td class="num" data-l="Miktar">{{ formatQuantity(r.quantity) }} {{ r.unit.code }}</td>
+                  @if (view() === 'queue') {
+                    <td class="c-trig cell-muted" data-l="Bekleme">
+                      @if (r.status === 'CREATED' || r.status === 'ON_HOLD') { <time [attr.datetime]="r.createdAt" [attr.title]="formatDateTime(r.createdAt)">{{ ageText(r.createdAt) }}</time> } @else { Hazırlıkta }
+                    </td>
+                  } @else {
+                    <td class="c-trig" data-l="Tetikleyici"><span class="badge-count badge-loc">{{ triggerLabel(r.triggerType) }}</span></td>
+                  }
+                  <td class="cell-muted" data-l="Oluşturma">
+                    <time [attr.datetime]="r.createdAt">{{ formatDateTime(r.createdAt) }}</time>
+                    @if (r.cancelledAt) { <span class="p-sku">İptal: <time [attr.datetime]="r.cancelledAt">{{ formatDateTime(r.cancelledAt) }}</time></span> }
+                  </td>
+                  <td data-l="Durum"><app-replenishment-status [status]="r.status" /></td>
+                  <td class="row-chev-cell hide-sm" aria-hidden="true"><svg class="chev" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" /></svg></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (totalPages() > 1) {
+          <nav class="pager" aria-label="Sayfalama">
+            <span class="muted pager-count" role="status">{{ totalCount() }} talep</span>
+            <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+            <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+            <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+          </nav>
+        } @else {
+          <p class="muted pager-count count-foot" role="status">{{ totalCount() }} talep</p>
+        }
+      </div>
+    }
+  }
+</main>

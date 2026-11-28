@@ -1,0 +1,18 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <PropertyGroup>
+    <OutputType>Exe</OutputType>
+    <IsPackable>false</IsPackable>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.NET.Test.Sdk" />
+    <PackageReference Include="xunit.v3" />
+    <PackageReference Include="xunit.runner.visualstudio" PrivateAssets="all" />
+    <PackageReference Include="Microsoft.AspNetCore.Mvc.Testing" />
+    <PackageReference Include="Microsoft.OpenApi.YamlReader" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\..\src\YapiMarket.Api\YapiMarket.Api.csproj" />
+    <ProjectReference Include="..\..\src\YapiMarket.Platform.Api\YapiMarket.Platform.Api.csproj" />
+    <ProjectReference Include="..\YapiMarket.TestSupport\YapiMarket.TestSupport.csproj" />
+  </ItemGroup>
+</Project>

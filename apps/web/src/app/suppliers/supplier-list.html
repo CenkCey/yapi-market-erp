@@ -1,0 +1,220 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Tedarikçiler</h1>
+    @if (canManage()) { <div class="head-actions"><button type="button" class="btn btn-primary" (click)="openForm(null)">Yeni tedarikçi</button></div> }
+    <p class="page-sub">Satın alma için tedarikçi kayıtları. Bir ürüne bağlanan tedarikçiler talep onayında seçilebilir.</p>
+  </header>
+
+  @if (invalidParam()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+  @if (notice(); as n) { <div class="alert alert-ok alert-float" role="status">{{ n }}</div> }
+
+  @if (state() !== 'error') {
+    <div class="filters supplier-tools">
+      <div class="filter-pill">
+        <label for="sup-search">Ara</label>
+        <input id="sup-search" type="search" placeholder="Ad, kod, kişi veya telefon" autocomplete="off" [value]="query()" (input)="onSearch($any($event.target).value)" (change)="setQuery($any($event.target).value)" (keydown.enter)="setQuery($any($event.target).value)" />
+      </div>
+      <div class="seg-control" role="radiogroup" aria-label="Durum" (keydown)="onLaneKey($event)">
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'aktif'" [tabindex]="lane() === 'aktif' ? 0 : -1" (click)="setLane('aktif')">Aktif</button>
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'pasif'" [tabindex]="lane() === 'pasif' ? 0 : -1" (click)="setLane('pasif')">Pasif</button>
+        <button type="button" role="radio" [attr.aria-checked]="lane() === 'tumu'" [tabindex]="lane() === 'tumu' ? 0 : -1" (click)="setLane('tumu')">Tümü</button>
+      </div>
+      <div class="filter-pill">
+        <label for="sup-sort">Sırala</label>
+        <select id="sup-sort" (change)="setSort($any($event.target).value)">
+          @for (o of sortLabels; track o[0]) { <option [value]="o[0]" [selected]="sort() === o[0]">{{ o[1] }}</option> }
+        </select>
+      </div>
+      <span class="muted" role="status" aria-live="polite">{{ state() === 'ready' ? filtered().length + ' tedarikçi' : '' }}</span>
+    </div>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Tedarikçiler yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span>{{ loadFailure()?.message }}</span>
+        @if (loadFailure()?.kind !== 'forbidden') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        @if (filtered().length === 0) {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M9 21v-5h6v5M8 10h.01M12 10h.01M16 10h.01" /></svg></span>
+            @if (query().trim() !== '') {
+              <p class="empty-title">Tedarikçi bulunamadı</p>
+              <p>Aramayı ya da filtreyi değiştirin.</p>
+              <button type="button" class="btn btn-text" (click)="clearFilters()">Filtreyi temizle</button>
+            } @else if (lane() === 'pasif') {
+              <p class="empty-title">Pasif tedarikçi yok</p>
+            } @else if (lane() === 'tumu') {
+              <p class="empty-title">Henüz tedarikçi yok</p>
+              <p>Satın alma talepleri için önce tedarikçi ekleyin.</p>
+              @if (canManage()) { <button type="button" class="btn btn-primary" (click)="openForm(null)">Yeni tedarikçi</button> }
+            } @else {
+              <p class="empty-title">Aktif tedarikçi yok</p>
+              <p>Satın alma talepleri için önce tedarikçi ekleyin.</p>
+              @if (canManage()) { <button type="button" class="btn btn-primary" (click)="openForm(null)">Yeni tedarikçi</button> }
+            }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table class="grid cards supplier-list">
+              <caption class="sr-only">Tedarikçi listesi</caption>
+              <thead>
+                <tr>
+                  <th scope="col" [attr.aria-sort]="sort() === 'ad' ? 'ascending' : sort() === '-ad' ? 'descending' : null">Tedarikçi</th>
+                  @if (showContactName()) { <th scope="col" class="c-contact-name">İlgili kişi</th> }
+                  <th scope="col">İletişim</th>
+                  @if (showAddress()) { <th scope="col" class="c-address">Adres</th> }
+                  <th scope="col">Durum</th>
+                  <th scope="col" class="act"><span [class.sr-only]="!canManage()">İşlem</span></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (s of rows(); track s.supplierId) {
+                  <tr [class.is-off]="!s.isActive">
+                    <td data-l="Tedarikçi">
+                      <span class="supplier-cell">
+                        <span class="supplier-tile" [class]="tint(s.supplierId)" aria-hidden="true">{{ initials(s.name) }}</span>
+                        <span>
+                          @if (canManage()) { <b>{{ s.name }}</b> } @else { <button type="button" class="btn-text supplier-name" (click)="openEdit(s)">{{ s.name }}</button> }
+                          <span class="chip-code code">{{ s.code }}</span>
+                        </span>
+                      </span>
+                    </td>
+                    @if (showContactName()) { <td data-l="İlgili kişi" class="c-contact-name">{{ s.contactName ?? '-' }}</td> }
+                    <td data-l="İletişim">
+                      @if (s.phone) { <a [href]="'tel:' + s.phone" class="contact-line" [title]="s.phone">{{ s.phone }}</a> }
+                      @if (s.email) { <a [href]="'mailto:' + s.email" class="contact-line" [title]="s.email">{{ s.email }}</a> }
+                      @if (!s.phone && !s.email) { - }
+                    </td>
+                    @if (showAddress()) { <td data-l="Adres" class="c-address"><span class="clamp-2" [title]="s.address ?? ''">{{ s.address ?? '-' }}</span></td> }
+                    <td data-l="Durum"><span class="badge" [class.badge-ok]="s.isActive" [class.badge-off]="!s.isActive">{{ s.isActive ? 'Aktif' : 'Pasif' }}</span></td>
+                    <td class="act" data-l="İşlem">
+                      @if (canManage()) {
+                        <button type="button" class="btn btn-sm" [attr.data-code]="s.code" [attr.aria-label]="s.name + ' tedarikçisini düzenle'" (click)="openEdit(s)">Düzenle</button>
+                        @if (s.isActive) { <button type="button" class="btn btn-sm btn-danger-ghost" [attr.aria-label]="s.name + ' tedarikçisini pasife al'" (click)="askDeactivate(s)">Pasife al</button> }
+                      }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          @if (totalPages() > 1) {
+            <nav class="pager" aria-label="Sayfalama">
+              <span class="muted pager-count">{{ filtered().length }} kayıt</span>
+              <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+              <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+              <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+            </nav>
+          }
+        }
+      </div>
+    }
+  }
+
+  @if (dialog(); as d) {
+    <div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestClose()">
+      @if (d.kind === 'deactivate') {
+        <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="sup-title" appModal [busy]="submitting()" (dismissed)="closeDialog()">
+          <div class="modal-head"><h2 id="sup-title">{{ d.supplier.name }} pasife alınsın mı?</h2></div>
+          <p><b>Bu işlem geri alınamaz.</b> Pasif tedarikçi tekrar aktif edilemez.</p>
+          <p>Ürünlerle mevcut bağlantıları korunur, ancak yeni bir ürüne bağlanamaz.</p>
+          @if (failure(); as f) { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span></div> }
+          <div class="modal-acts">
+            <button type="button" class="btn" data-autofocus [disabled]="submitting()" (click)="closeDialog()">Vazgeç</button>
+            <button type="button" class="btn btn-danger" [class.is-busy]="submitting()" [disabled]="submitting()" (click)="deactivate(d.supplier)">{{ submitting() ? 'İşleniyor…' : 'Pasife al' }}</button>
+          </div>
+        </div>
+      } @else if (d.kind === 'view') {
+        <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="sup-title" appModal (dismissed)="closeDialog()">
+          <div class="modal-head"><h2 id="sup-title">{{ d.supplier.name }}</h2></div>
+          <dl class="details">
+            @for (f of fields; track f) { <dt>{{ labels[f] }}</dt><dd>{{ d.supplier[f] ?? '-' }}</dd> }
+            <dt>Durum</dt><dd>{{ d.supplier.isActive ? 'Aktif' : 'Pasif' }}</dd>
+          </dl>
+          <div class="modal-acts"><button type="button" class="btn" data-autofocus (click)="closeDialog()">Kapat</button></div>
+        </div>
+      } @else if (dialogMissing()) {
+        <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="sup-title" appModal (dismissed)="closeDialog()">
+          <div class="modal-head"><h2 id="sup-title">Tedarikçi</h2></div>
+          <div class="alert alert-info" role="status">Bu tedarikçi bulunamadı.</div>
+          <div class="modal-acts"><button type="button" class="btn" data-autofocus (click)="closeDialog()">Kapat</button></div>
+        </div>
+      } @else if (dialogLoading()) {
+        <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="sup-title" aria-busy="true" appModal (dismissed)="closeDialog()">
+          <div class="modal-head"><h2 id="sup-title">Tedarikçiyi düzenle</h2></div>
+          <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+        </div>
+      } @else {
+        <form class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="sup-title" appModal [busy]="submitting()" (dismissed)="requestClose()" (submit)="save($event)" novalidate [attr.aria-busy]="submitting()">
+          <div class="modal-head">
+            <h2 id="sup-title">{{ d.supplier ? 'Tedarikçiyi düzenle' : 'Yeni tedarikçi' }}</h2>
+            <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="requestClose()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+          </div>
+          @if (d.supplier; as sup) {
+            <p>{{ sup.name }} · {{ sup.code }} <span class="badge" [class.badge-ok]="sup.isActive" [class.badge-off]="!sup.isActive">{{ sup.isActive ? 'Aktif' : 'Pasif' }}</span></p>
+            @if (!sup.isActive) { <div class="alert alert-info">Bu tedarikçi pasif. Bilgileri düzenleyebilirsiniz ama yeniden aktif edilemez.</div> }
+          }
+          @if (formAlert(); as f) {
+            @if (f.conflict === 'stale') {
+              <div class="alert alert-warn" role="alert">
+                <span>{{ f.message }}</span>
+                <button type="button" class="btn btn-text" (click)="refreshStale(false)">Güncel hali yükle</button>
+                <button type="button" class="btn btn-text" (click)="refreshStale(true)">Yazdıklarımı koru ve yenile</button>
+              </div>
+            } @else { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span></div> }
+          }
+          <div class="field-row sup-fields">
+            @for (f of fields; track f) {
+              <div class="field" [class.field-wide]="f === 'email' || f === 'address'">
+                <label [for]="'sup-' + f">{{ labels[f] }}@if (f === 'code' || f === 'name') { <span aria-hidden="true"> *</span><span class="sr-only"> (zorunlu)</span> }</label>
+                @if (f === 'address') {
+                  <textarea id="sup-address" rows="3" [attr.maxlength]="max[f]" [value]="values()[f]" (input)="setValue(f, $any($event.target).value)"
+                    [attr.aria-invalid]="err(f) ? 'true' : null" [attr.aria-describedby]="err(f) ? 'sup-address-err' : null"></textarea>
+                } @else {
+                  <input [id]="'sup-' + f" [class.code]="f === 'code'" [type]="f === 'phone' ? 'tel' : 'text'" [attr.inputmode]="f === 'phone' ? 'tel' : f === 'email' ? 'email' : null"
+                    [attr.autocapitalize]="f === 'code' ? 'characters' : null" autocomplete="off" [attr.maxlength]="max[f]" [attr.data-autofocus]="f === 'code' ? '' : null"
+                    [value]="values()[f]" (input)="setValue(f, $any($event.target).value)"
+                    [attr.aria-invalid]="err(f) ? 'true' : null" [attr.aria-describedby]="err(f) ? 'sup-' + f + '-err' : null" />
+                }
+                @if (f === 'code') { <span class="helper">Benzersiz kısa kod, örn. TED-001.</span> }
+                @if (f === 'email') { <span class="helper" aria-live="polite">@if (emailHint()) { E-posta adresi geçerli görünmüyor. Yine de kaydedebilirsiniz. }</span> }
+                @if (err(f); as e) {
+                  <span class="field-error" role="alert" [id]="'sup-' + f + '-err'">{{ e }}
+                    @if (f === 'code' && duplicateSuffix()) { Önceki deneme kaydedilmiş olabilir; listeyi kontrol edin. <button type="button" class="btn btn-text" (click)="searchForCode()">Listede ara</button> }
+                  </span>
+                }
+              </div>
+            }
+          </div>
+          <div class="modal-acts">
+            @if (d.supplier?.isActive) {
+              <button type="button" class="btn btn-danger-ghost" [disabled]="submitting() || dirty()" (click)="deactivateFromForm()">Pasife al</button>
+              @if (dirty()) { <span class="helper">Önce değişiklikleri kaydedin ya da atın.</span> }
+            }
+            <button type="button" class="btn" [disabled]="submitting()" (click)="requestClose()">Vazgeç</button>
+            <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">{{ submitting() ? 'Kaydediliyor…' : d.supplier ? 'Kaydet' : 'Tedarikçi ekle' }}</button>
+          </div>
+        </form>
+      }
+      @if (confirmDiscard()) {
+        <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="sup-discard" appModal (dismissed)="confirmDiscard.set(false)">
+          <div class="modal-head"><h2 id="sup-discard">Değişiklikler atılsın mı?</h2></div>
+          <p>Kaydedilmemiş değişiklikler kaybolacak.</p>
+          <div class="modal-acts">
+            <button type="button" class="btn btn-primary" data-autofocus (click)="confirmDiscard.set(false)">Düzenlemeye dön</button>
+            <button type="button" class="btn btn-danger" (click)="closeDialog()">Değişiklikleri at</button>
+          </div>
+        </div>
+      }
+    </div>
+  }
+</main>

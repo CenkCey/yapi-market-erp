@@ -1,0 +1,7 @@
+/**
+ * Copy to environment.device.ts (gitignored) and set the HTTPS base URL of the dev API as reachable from the phone
+ * (LAN IP or host name matching the dev certificate SAN). Never localhost, never http. Build: ng build --configuration device.
+ */
+export const environment = {
+  apiBaseUrl: 'https://192.168.0.10:7001',
+};

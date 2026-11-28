@@ -1,0 +1,1031 @@
+openapi: 3.1.0
+info:
+  title: Yapı Market ERP Platform API (vendor support host)
+  version: 0.4.0
+  description: |
+    Contract of the vendor support host `YapiMarket.Platform.Api` (ADR-057, P3). It is a SEPARATE contract and a SEPARATE host from `openapi.yaml`: its own cookie, its own antiforgery, its own error vocabulary.
+
+    ## Changelog
+    - 0.4.0 (ADR-057 TOTP MFA, additive except one login rule): `login` may answer 202 `MfaChallenge` (correct password, second factor pending; no session; the challenge lives in the HttpOnly cookie `__Host-ym_pmfa`, 5 minutes). New `verifyMfa` (`POST /auth/mfa/verify`, anonymous but CSRF protected, rate limited), `startMfaEnrollment` (`POST /auth/mfa/enrollment`), `confirmMfaEnrollment` (`POST /auth/mfa/enrollment/confirm`). `PlatformUser` gains required `mfaEnabled`. New error codes `MFA_ENROLLMENT_REQUIRED` (403), `MFA_CHALLENGE_INVALID` (401), `INVALID_MFA_CODE` (401 at `verifyMfa`, 400 at `confirmMfaEnrollment`), `MFA_ALREADY_ENABLED` and `MFA_ENROLLMENT_NOT_STARTED` (409). While the server setting `PlatformAuth:RequireMfa` is true (default) a signed-in user without MFA reaches only `getCurrentPlatformUser`, `logout`, `getCsrfToken`, `login`, `changeOwnPassword` and the two enrolment operations; everything else is 403 `MFA_ENROLLMENT_REQUIRED` (after `PASSWORD_CHANGE_REQUIRED`). A client that treats a 200 `login` as signed-in keeps working for users without MFA; a 202 is new and must be handled.
+    - 0.3.0 (ADR-057 priority event, additive): `SupportEvent` gains required nullable `fromPriority` and `toPriority`; both set on `PRIORITY_CHANGED`, null on every other event. The company contract (`openapi.yaml`) is unchanged and never exposes them.
+    - 0.2.1 (clarification, no wire change): reading a CLOSED request writes no `VIEWED` event; `PRIORITY_CHANGED` events carry null `fromStatus` and `toStatus` (the old and new priority are not recorded in the event, only in the current `priority`).
+    - 0.2.0 (slice S3, additive): `listSupportRequests` (keyset), `getSupportRequest` (ETag, deduplicated VIEWED event), `addMessage`, `changeStatus`, `changePriority`; new error codes `PRECONDITION_REQUIRED` (428) and `INVALID_STATE_TRANSITION` (409); tag `Support`. No change to the session operations.
+    - 0.1.0 (slice S2): `getCsrfToken`, `login`, `logout`, `getCurrentPlatformUser`, `changeOwnPassword`.
+
+    ## Support rules (0.2.0)
+    - The vendor sees the requester as display name and roles only. No requester, author, actor or platform user id appears in any response; user names and e-mail never do.
+    - The `ETag` of a request changes on every message, status change and priority change (customer or vendor). Writes that need the state (`changeStatus`, `changePriority`) require `If-Match`: 428 when missing, 409 `STALE_VERSION` when not current, 409 `INVALID_STATE_TRANSITION` when the state machine refuses. Racing writers (for example a vendor transition and a customer close) are serialised on the `Version`: exactly one wins, the other gets 409.
+    - Unknown routes are 404 and a known route with another method is 405 with `Allow` (after authentication).
+
+    ## Conventions
+    - Routes use the `/api/platform/v1/` prefix. The host listens on loopback only (`https://localhost:5101`) and refuses to start outside Development unless `PlatformAuth:RequireMfa` is true and `PlatformHost:AllowOutsideDevelopment` is true (deployment itself is still an open decision).
+    - Authentication is the session cookie `__Host-ym_platform` only (HttpOnly, Secure, SameSite=Strict, Path=/, no Domain, browser-session). There is no bearer token and no company credential is ever accepted. The session lives on the server (`platform.PlatformSessions`): 8 h idle (sliding), 12 h absolute, and the user's security stamp is checked on every request, so a password change, deactivation or revocation takes effect on the next call.
+    - Antiforgery: `GET /auth/csrf` issues the HttpOnly cookie `__Host-ym_paf` and the readable cookie `__Host-XSRF-PLATFORM`; the client echoes the latter in the header `X-XSRF-PLATFORM` on every unsafe request. `login` is protected too (login CSRF). Tokens are bound to the current identity: use the tokens returned by `login` and `logout` afterwards. The company names (`__Host-ym_af`, `__Host-XSRF-TOKEN`, `X-XSRF-TOKEN`, `__Host-ym_session`) mean nothing here.
+    - Errors are `application/problem+json` with a stable `code`. Check order: rate limit (429, `login` and `getCsrfToken`), 401, 403 `CSRF_TOKEN_INVALID`, 403 `PASSWORD_CHANGE_REQUIRED`, 415, 400. All `/api` responses carry `Cache-Control: no-store`.
+    - Every credential refusal (unknown user, wrong password, locked account, deactivated account) is the same 401 `INVALID_CREDENTIALS`: no account state is revealed. Lockout (ADR-038): 5 failed attempts lock the account for 15 minutes; wrong current passwords in `changeOwnPassword` count too.
+    - Responses never contain a user id, a password hash or a security stamp.
+    - While `PlatformAuth:RequireMfa` is true and `mfaEnabled` is false every operation except `getCurrentPlatformUser`, `changeOwnPassword`, `logout`, `login`, `getCsrfToken`, `startMfaEnrollment` and `confirmMfaEnrollment` answers 403 `MFA_ENROLLMENT_REQUIRED` (checked after `PASSWORD_CHANGE_REQUIRED`).
+    - While `mustChangePassword` is true every operation except `getCurrentPlatformUser`, `changeOwnPassword`, `logout`, `login` and `getCsrfToken` answers 403 `PASSWORD_CHANGE_REQUIRED`.
+servers:
+  - url: https://localhost:5101
+    description: The only supported address (loopback, development).
+tags:
+  - name: Session
+    description: Platform sign-in, sign-out, current user and own password change.
+  - name: Support
+    description: Company support requests as the vendor sees them (since 0.2.0).
+security:
+  - cookieAuth: []
+
+paths:
+  /api/platform/v1/auth/csrf:
+    get:
+      tags: [Session]
+      operationId: getCsrfToken
+      summary: Issue the antiforgery cookies
+      description: |
+        Sets `__Host-ym_paf` (HttpOnly) and `__Host-XSRF-PLATFORM` (readable) for the current identity (anonymous or the session user). Anonymous. Rate limited per address.
+      security: []
+      responses:
+        '204':
+          description: Cookies set.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/login:
+    post:
+      tags: [Session]
+      operationId: login
+      summary: Sign in
+      description: |
+        Body `application/json` (else 415), at most 4096 bytes, closed object (unknown, duplicate or null members are 400). CSRF protected: call `getCsrfToken` first and send `X-XSRF-PLATFORM` (else 403). Success sets the session cookie and a new token pair bound to the new session, and returns the user. A still-valid session that accompanied the request is revoked (superseded); a failed login never touches it. Rate limited per address (10 per minute).
+        Order: 429, 403 `CSRF_TOKEN_INVALID`, 415, 400, 401 `INVALID_CREDENTIALS`.
+
+        Since 0.4.0: for a user WITH MFA a correct password answers 202 (no session, `AccessFailedCount` not reset) and sets the challenge cookie `__Host-ym_pmfa`; call `verifyMfa` next. A user without MFA gets 200 as before (with `PlatformAuth:RequireMfa` true, the session then only reaches the enrolment operations).
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/LoginRequest'
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformUser'
+        '202':
+          description: Password correct, second factor pending (since 0.4.0). The challenge cookie `__Host-ym_pmfa` (HttpOnly, Secure, SameSite=Strict, Path=/, 300 s) is set.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaChallenge'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/InvalidCredentials'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/logout:
+    post:
+      tags: [Session]
+      operationId: logout
+      summary: Sign out
+      description: |
+        Revokes the server session (a copied cookie stops working at once), clears the cookie and issues a fresh anonymous token pair. No body.
+        Order: 401, 403 `CSRF_TOKEN_INVALID`.
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      responses:
+        '204':
+          description: Signed out.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/me:
+    get:
+      tags: [Session]
+      operationId: getCurrentPlatformUser
+      summary: The signed-in platform user
+      description: "Order: 401."
+      responses:
+        '200':
+          description: The user.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformUser'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/password:
+    post:
+      tags: [Session]
+      operationId: changeOwnPassword
+      summary: Change the own password
+      description: |
+        Verifies `currentPassword` through the lockout-counting check (a wrong one is 400 `VALIDATION_FAILED` with `errors.currentPassword`), applies the password policy to `newPassword` (400 `PASSWORD_REJECTED` with `reasons`: `TooShort`, `TooLong`, `TooCommon`, `ContainsUserName`, `SameAsCurrent`), rotates the security stamp, clears `mustChangePassword`, keeps the current session and revokes every other session of the user. 409 `STALE_VERSION` when the credentials changed between the check and the write. Passwords are never echoed or logged.
+        Order: 401, 403 `CSRF_TOKEN_INVALID`, 415, 400.
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeOwnPasswordRequest'
+      responses:
+        '204':
+          description: Password changed.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+        '400':
+          $ref: '#/components/responses/PasswordValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/StaleVersion'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/mfa/verify:
+    post:
+      tags: [Session]
+      operationId: verifyMfa
+      summary: Second sign-in step
+      description: |
+        Since 0.4.0. Anonymous but CSRF protected (use the token pair of the `login` step). Body: exactly ONE of `code` (6 digits) or `recoveryCode` (16 letters and digits, dashes and case ignored). The challenge comes from the cookie `__Host-ym_pmfa`; a missing, tampered, expired, spent, consumed or stamp-changed challenge is 401 `MFA_CHALLENGE_INVALID` (the cookie is cleared; sign in again). The attempt is counted in the shared lockout (ADR-038) BEFORE the code is checked; a wrong, replayed or locked-out code is the same 401 `INVALID_MFA_CODE`. Five wrong codes spend the challenge. A TOTP time step can be used once (replay is refused); a recovery code once. Success creates the session, clears the challenge cookie, resets the failure counter and returns the user plus a new token pair. The submitted code is never echoed or logged.
+        Order: 429, 403 `CSRF_TOKEN_INVALID`, 415, 400, 401 `MFA_CHALLENGE_INVALID`, 401 `INVALID_MFA_CODE`.
+      security: []
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/VerifyMfaRequest'
+      responses:
+        '200':
+          description: Signed in.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/PlatformUser'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/MfaUnauthorized'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/mfa/enrollment:
+    post:
+      tags: [Session]
+      operationId: startMfaEnrollment
+      summary: Start MFA enrolment
+      description: |
+        Since 0.4.0. Checks `currentPassword` through the lockout-counting check (wrong: 400 `VALIDATION_FAILED` with `errors.currentPassword`), stores a pending secret valid 10 minutes (a second call replaces it) and returns the `otpauthUri` and the `manualKey` ONCE: they are never returned again. The authenticator label is "YapiMarket Destek:{displayName}", never the user name. 409 `MFA_ALREADY_ENABLED` when MFA is already on.
+        Order: 429, 401, 403 `CSRF_TOKEN_INVALID`, 403 `PASSWORD_CHANGE_REQUIRED`, 415, 400, 409.
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/StartMfaEnrollmentRequest'
+      responses:
+        '200':
+          description: The pending secret.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/MfaEnrollment'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/MfaConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/auth/mfa/enrollment/confirm:
+    post:
+      tags: [Session]
+      operationId: confirmMfaEnrollment
+      summary: Confirm MFA enrolment
+      description: |
+        Since 0.4.0. Checks `code` against the pending secret (400 `INVALID_MFA_CODE`), then makes it live and returns ten single-use recovery codes ONCE (`XXXX-XXXX-XXXX-XXXX`; only their hashes are stored). The security stamp rotates: this session continues, every other session of the user is revoked. 409 `MFA_ENROLLMENT_NOT_STARTED` when nothing is pending or it expired (also for the loser of two parallel confirms), 409 `MFA_ALREADY_ENABLED` when MFA is already on.
+        Order: 429, 401, 403 `CSRF_TOKEN_INVALID`, 403 `PASSWORD_CHANGE_REQUIRED`, 415, 400, 409, 400 `INVALID_MFA_CODE`.
+      parameters:
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ConfirmMfaEnrollmentRequest'
+      responses:
+        '200':
+          description: MFA is on; the recovery codes.
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/RecoveryCodes'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '409':
+          $ref: '#/components/responses/MfaConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '429':
+          $ref: '#/components/responses/RateLimited'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/support-requests:
+    get:
+      tags: [Support]
+      operationId: listSupportRequests
+      summary: List support requests (keyset)
+      description: |
+        Since 0.2.0. Every request of the company, newest activity first (`updatedAt` descending, then id). Keyset paging: pass the `nextCursor` of the previous page as `cursor`; `nextCursor` is null on the last page; there is no total count. Optional `status` filter (exact), `pageSize` 1..100 (default 25). Unknown or repeated query parameters, an unknown status, a bad `pageSize` or a malformed or tampered `cursor` are 400 `VALIDATION_FAILED`. Items never carry a requester id.
+        Check order: 401, 403 `PASSWORD_CHANGE_REQUIRED`, 400.
+      parameters:
+        - name: status
+          in: query
+          required: false
+          schema:
+            $ref: '#/components/schemas/SupportStatus'
+        - name: cursor
+          in: query
+          required: false
+          schema:
+            type: string
+            minLength: 1
+            maxLength: 512
+        - name: pageSize
+          in: query
+          required: false
+          schema:
+            type: integer
+            format: int32
+            minimum: 1
+            maximum: 100
+            default: 25
+      responses:
+        '200':
+          description: One page (possibly empty).
+          headers:
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportRequestPage'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/support-requests/{supportRequestId}:
+    get:
+      tags: [Support]
+      operationId: getSupportRequest
+      summary: Read a support request with its messages and events
+      description: |
+        Since 0.2.0. Returns the request, all messages and all events (oldest first) and the `ETag` to send as `If-Match`. Reading WRITES one `VIEWED` event (actor: the signed-in agent), at most one per request and platform user per 15 minutes (deduplicated atomically; none for a CLOSED request; if the write loses a database deadlock to a customer write it is skipped and the read still succeeds); `VIEWED` events are never returned here. The response never contains a requester, author or actor id.
+        Check order: 401, 403 `PASSWORD_CHANGE_REQUIRED`, 400, 404.
+      parameters:
+        - $ref: '#/components/parameters/SupportRequestIdPath'
+      responses:
+        '200':
+          description: The request.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportRequestDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/support-requests/{supportRequestId}/messages:
+    post:
+      tags: [Support]
+      operationId: addMessage
+      summary: Reply as the vendor
+      description: |
+        Since 0.2.0. Appends a PLATFORM message (`body` 1..4000 characters after trimming; line breaks and tabs allowed, other control and all format characters rejected; request body at most 20 KiB). The status does NOT change. Every message bumps `Version` and `updatedAt`, so the `ETag` changes; no `If-Match` is needed. A `CLOSED` request accepts no message: 409 `INVALID_STATE_TRANSITION`. The response is the updated request.
+        Check order: 401, 403 `CSRF_TOKEN_INVALID`, 403 `PASSWORD_CHANGE_REQUIRED`, 415, 400, 404, 409.
+      parameters:
+        - $ref: '#/components/parameters/SupportRequestIdPath'
+        - $ref: '#/components/parameters/XsrfHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/AddMessageRequest'
+      responses:
+        '201':
+          description: Message appended; the updated request.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportRequestDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SupportConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/support-requests/{supportRequestId}/status:
+    post:
+      tags: [Support]
+      operationId: changeStatus
+      summary: Change the status
+      description: |
+        Since 0.2.0. Requires `If-Match`. Allowed transitions (ADR-057 P3): `OPEN` to `IN_PROGRESS`, `WAITING_ON_CUSTOMER` or `RESOLVED`; `IN_PROGRESS` to `WAITING_ON_CUSTOMER` or `RESOLVED`; `WAITING_ON_CUSTOMER` to `IN_PROGRESS` or `RESOLVED`; `RESOLVED` to `IN_PROGRESS`. The vendor never sets `OPEN` or `CLOSED` (the customer closes; a customer reply reopens). `CLOSED` is terminal. Any other pair, including an unchanged status, is 409 `INVALID_STATE_TRANSITION`. Appends event `STATUS_CHANGED` and bumps `Version`. If the customer closed or replied after the read, `If-Match` is stale: 409 `STALE_VERSION`; of two racing writers exactly one wins.
+        Check order: 401, 403 `CSRF_TOKEN_INVALID`, 403 `PASSWORD_CHANGE_REQUIRED`, 415, 400 (including a malformed `If-Match`), 404, 428, 409 `STALE_VERSION`, 409 `INVALID_STATE_TRANSITION`.
+      parameters:
+        - $ref: '#/components/parameters/SupportRequestIdPath'
+        - $ref: '#/components/parameters/XsrfHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangeStatusRequest'
+      responses:
+        '200':
+          description: The updated request.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportRequestDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SupportConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+  /api/platform/v1/support-requests/{supportRequestId}/priority:
+    post:
+      tags: [Support]
+      operationId: changePriority
+      summary: Change the priority
+      description: |
+        Since 0.2.0 (ADR-057 decision 12). Requires `If-Match`. Appends event `PRIORITY_CHANGED` (its `fromStatus` and `toStatus` are null, its `fromPriority` and `toPriority` carry the old and new priority) and bumps `Version`; the status does not change. A `CLOSED` request, or a priority equal to the current one, is 409 `INVALID_STATE_TRANSITION`.
+        Check order: as `changeStatus`.
+      parameters:
+        - $ref: '#/components/parameters/SupportRequestIdPath'
+        - $ref: '#/components/parameters/XsrfHeader'
+        - $ref: '#/components/parameters/IfMatchHeader'
+      requestBody:
+        required: true
+        content:
+          application/json:
+            schema:
+              $ref: '#/components/schemas/ChangePriorityRequest'
+      responses:
+        '200':
+          description: The updated request.
+          headers:
+            ETag:
+              $ref: '#/components/headers/ETag'
+            Cache-Control:
+              $ref: '#/components/headers/CacheControlNoStore'
+          content:
+            application/json:
+              schema:
+                $ref: '#/components/schemas/SupportRequestDetail'
+        '400':
+          $ref: '#/components/responses/ValidationError'
+        '401':
+          $ref: '#/components/responses/Unauthenticated'
+        '403':
+          $ref: '#/components/responses/Forbidden'
+        '404':
+          $ref: '#/components/responses/NotFound'
+        '409':
+          $ref: '#/components/responses/SupportConflict'
+        '415':
+          $ref: '#/components/responses/UnsupportedMediaType'
+        '428':
+          $ref: '#/components/responses/PreconditionRequired'
+        default:
+          $ref: '#/components/responses/UnexpectedError'
+
+components:
+  securitySchemes:
+    cookieAuth:
+      type: apiKey
+      in: cookie
+      name: __Host-ym_platform
+      description: Server-side session cookie of the platform host. Company cookies and bearer tokens are never accepted.
+  headers:
+    CacheControlNoStore:
+      description: Always `no-store`.
+      schema:
+        type: string
+        const: no-store
+    RetryAfter:
+      description: Seconds the client must wait before retrying.
+      schema:
+        type: integer
+        format: int32
+        minimum: 1
+    ETag:
+      description: Strong opaque entity tag of the request (changes on every message and transition). Send unchanged as `If-Match`.
+      schema:
+        type: string
+        pattern: '^"[!#-~]{1,128}"$'
+  parameters:
+    SupportRequestIdPath:
+      name: supportRequestId
+      in: path
+      required: true
+      description: Support request id (UUID, canonical `D` format). Anything else is 400 `VALIDATION_FAILED`; a well-formed id that does not exist is 404.
+      schema:
+        type: string
+        format: uuid
+    IfMatchHeader:
+      name: If-Match
+      in: header
+      required: true
+      description: The `ETag` of the request as last read, exactly one strong quoted tag. Declared required for generators; a MISSING header is 428 `PRECONDITION_REQUIRED` (after the 404 check). A present but malformed value (weak, list, `*`, unquoted) is 400. A well-formed value that is not current is 409 `STALE_VERSION`.
+      schema:
+        type: string
+        pattern: '^"[!#-~]{1,128}"$'
+    XsrfHeader:
+      name: X-XSRF-PLATFORM
+      in: header
+      required: false
+      description: The value of the cookie `__Host-XSRF-PLATFORM`. Required by the server on every unsafe request (a missing or invalid value is 403 `CSRF_TOKEN_INVALID`).
+      schema:
+        type: string
+        minLength: 1
+        maxLength: 2048
+  responses:
+    ValidationError:
+      description: Malformed JSON, a body that is not an object, a missing, unknown, duplicate, null or wrongly typed member, a member outside 1..128 characters, or a body above 4096 bytes. `errors` is keyed by the member when one can be named.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PasswordValidationError:
+      description: VALIDATION_FAILED, or PASSWORD_REJECTED with `reasons`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/PasswordRejectedProblem'
+    Unauthenticated:
+      description: "No valid platform session cookie (also: a company cookie, a bearer token, a renamed cookie, an expired, revoked or stamp-mismatched session)."
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    InvalidCredentials:
+      description: Uniform refusal of every credential failure.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    Forbidden:
+      description: CSRF_TOKEN_INVALID (missing or invalid antiforgery token), PASSWORD_CHANGE_REQUIRED or MFA_ENROLLMENT_REQUIRED.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    UnsupportedMediaType:
+      description: The request `Content-Type` is not `application/json`.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    StaleVersion:
+      description: STALE_VERSION. Nothing was changed.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    NotFound:
+      description: No such support request (`NOT_FOUND`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    PreconditionRequired:
+      description: The write needs an `If-Match` header (the ETag last read) and it is missing. Evaluated after the 404 check.
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    SupportConflict:
+      description: '`STALE_VERSION` (`If-Match` is not current: the customer or another agent changed the request; re-read and decide again) or `INVALID_STATE_TRANSITION` (CLOSED, a transition the table does not allow, an unchanged priority). Nothing was changed.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    MfaUnauthorized:
+      description: '`MFA_CHALLENGE_INVALID` (missing, tampered, expired, spent or consumed challenge, or the account changed; sign in again) or `INVALID_MFA_CODE` (wrong, replayed or locked-out code, one uniform answer).'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    MfaConflict:
+      description: '`MFA_ALREADY_ENABLED` or `MFA_ENROLLMENT_NOT_STARTED`. Nothing was changed.'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    RateLimited:
+      description: Too many requests from this address; wait `Retry-After` seconds.
+      headers:
+        Retry-After:
+          $ref: '#/components/headers/RetryAfter'
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+    UnexpectedError:
+      description: Unknown route under /api (404 `NOT_FOUND`, after authentication), a known route with another method (405 `METHOD_NOT_ALLOWED` with an `Allow` header) or an unexpected failure (500 `INTERNAL_ERROR`).
+      content:
+        application/problem+json:
+          schema:
+            $ref: '#/components/schemas/ProblemDetails'
+  schemas:
+    LoginRequest:
+      type: object
+      additionalProperties: false
+      required: [userName, password]
+      properties:
+        userName:
+          type: string
+          minLength: 1
+          maxLength: 128
+        password:
+          type: string
+          minLength: 1
+          maxLength: 128
+    ChangeOwnPasswordRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword, newPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+        newPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+    PlatformUser:
+      type: object
+      description: The signed-in platform user. Never carries an id, a hash or a stamp. Open object (clients ignore unknown members).
+      required: [userName, displayName, role, mustChangePassword, mfaEnabled]
+      properties:
+        userName:
+          type: string
+        displayName:
+          type: string
+        role:
+          type: string
+          enum: [SupportAgent]
+        mustChangePassword:
+          type: boolean
+        mfaEnabled:
+          type: boolean
+          description: Since 0.4.0. True once TOTP is enrolled.
+    MfaChallenge:
+      type: object
+      description: Second factor pending. No session exists yet. Open object.
+      required: [mfaRequired, expiresInSeconds]
+      properties:
+        mfaRequired:
+          type: boolean
+          const: true
+        expiresInSeconds:
+          type: integer
+          format: int32
+          const: 300
+    VerifyMfaRequest:
+      type: object
+      additionalProperties: false
+      description: Exactly one member.
+      minProperties: 1
+      maxProperties: 1
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+        recoveryCode:
+          type: string
+          description: 16 Base32 characters, optionally written `XXXX-XXXX-XXXX-XXXX`; case and dashes are ignored.
+          minLength: 16
+          maxLength: 64
+    StartMfaEnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [currentPassword]
+      properties:
+        currentPassword:
+          type: string
+          minLength: 1
+          maxLength: 128
+    ConfirmMfaEnrollmentRequest:
+      type: object
+      additionalProperties: false
+      required: [code]
+      properties:
+        code:
+          type: string
+          pattern: '^[0-9]{6}$'
+    MfaEnrollment:
+      type: object
+      description: Shown ONCE. Contains the secret; clients keep it in component memory only. Open object.
+      required: [otpauthUri, manualKey, algorithm, digits, period]
+      properties:
+        otpauthUri:
+          type: string
+        manualKey:
+          type: string
+          description: The Base32 secret without padding.
+        algorithm:
+          type: string
+          enum: [SHA1]
+        digits:
+          type: integer
+          const: 6
+        period:
+          type: integer
+          const: 30
+    RecoveryCodes:
+      type: object
+      description: Shown ONCE.
+      required: [recoveryCodes]
+      properties:
+        recoveryCodes:
+          type: array
+          minItems: 10
+          maxItems: 10
+          items:
+            type: string
+            pattern: '^[A-Z2-7]{4}(-[A-Z2-7]{4}){3}$'
+    ErrorCode:
+      type: string
+      description: Stable error codes of the platform host. Additive; clients tolerate unknown values.
+      enum:
+        - VALIDATION_FAILED
+        - UNAUTHENTICATED
+        - FORBIDDEN
+        - NOT_FOUND
+        - METHOD_NOT_ALLOWED
+        - INTERNAL_ERROR
+        - INVALID_CREDENTIALS
+        - CSRF_TOKEN_INVALID
+        - UNSUPPORTED_MEDIA_TYPE
+        - RATE_LIMITED
+        - PASSWORD_CHANGE_REQUIRED
+        - PASSWORD_REJECTED
+        - STALE_VERSION
+        - PRECONDITION_REQUIRED
+        - INVALID_STATE_TRANSITION
+        - MFA_ENROLLMENT_REQUIRED
+        - MFA_CHALLENGE_INVALID
+        - INVALID_MFA_CODE
+        - MFA_ALREADY_ENABLED
+        - MFA_ENROLLMENT_NOT_STARTED
+    SupportStatus:
+      type: string
+      enum: [OPEN, IN_PROGRESS, WAITING_ON_CUSTOMER, RESOLVED, CLOSED]
+    SupportPriority:
+      type: string
+      enum: [LOW, NORMAL, HIGH]
+    SupportCategory:
+      type: string
+      enum: [ERROR, QUESTION, REQUEST, OTHER]
+    SupportEventType:
+      type: string
+      description: '`VIEWED` events are written but never returned.'
+      enum: [CREATED, STATUS_CHANGED, CLOSED, PRIORITY_CHANGED]
+    SupportRealm:
+      type: string
+      enum: [COMPANY, PLATFORM]
+    AddMessageRequest:
+      type: object
+      additionalProperties: false
+      required: [body]
+      properties:
+        body:
+          type: string
+          minLength: 1
+          maxLength: 4000
+    ChangeStatusRequest:
+      type: object
+      additionalProperties: false
+      required: [status]
+      properties:
+        status:
+          $ref: '#/components/schemas/SupportStatus'
+    ChangePriorityRequest:
+      type: object
+      additionalProperties: false
+      required: [priority]
+      properties:
+        priority:
+          $ref: '#/components/schemas/SupportPriority'
+    SupportRequestSummary:
+      type: object
+      description: One request in a list. Never carries a requester id. Open object (clients ignore unknown members).
+      required: [supportRequestId, number, category, priority, title, status, requesterDisplayName, requesterRoles, createdAt, updatedAt, etag]
+      properties:
+        supportRequestId:
+          type: string
+          format: uuid
+        number:
+          type: integer
+          format: int32
+          minimum: 1
+        category:
+          $ref: '#/components/schemas/SupportCategory'
+        priority:
+          $ref: '#/components/schemas/SupportPriority'
+        title:
+          type: string
+          minLength: 1
+          maxLength: 120
+        status:
+          $ref: '#/components/schemas/SupportStatus'
+        requesterDisplayName:
+          type: string
+          description: Display name of the requester at submit time. The user name and the user id are never shown.
+        requesterRoles:
+          type: array
+          description: Role names of the requester at submit time.
+          items:
+            type: string
+        createdAt:
+          type: string
+          format: date-time
+        updatedAt:
+          type: string
+          format: date-time
+        etag:
+          type: string
+          pattern: '^"[!#-~]{1,128}"$'
+          description: Same value as the `ETag` header of `getSupportRequest`.
+    SupportMessage:
+      type: object
+      description: Append-only message. Never carries an author id. Open object.
+      required: [messageId, authorRealm, authorDisplayName, isOwn, body, createdAt]
+      properties:
+        messageId:
+          type: integer
+          format: int64
+        authorRealm:
+          $ref: '#/components/schemas/SupportRealm'
+        authorDisplayName:
+          type: string
+        isOwn:
+          type: boolean
+          description: True when the signed-in agent wrote the message.
+        body:
+          type: string
+        createdAt:
+          type: string
+          format: date-time
+    SupportEvent:
+      type: object
+      description: Append-only lifecycle event. Never carries an actor id. Open object.
+      required: [eventId, eventType, fromStatus, toStatus, fromPriority, toPriority, actorRealm, actorDisplayName, traceId, occurredAt]
+      properties:
+        eventId:
+          type: integer
+          format: int64
+        eventType:
+          $ref: '#/components/schemas/SupportEventType'
+        fromStatus:
+          oneOf:
+            - $ref: '#/components/schemas/SupportStatus'
+            - type: 'null'
+        toStatus:
+          oneOf:
+            - $ref: '#/components/schemas/SupportStatus'
+            - type: 'null'
+        fromPriority:
+          description: The priority before the change. Set only on `PRIORITY_CHANGED`, null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/SupportPriority'
+            - type: 'null'
+        toPriority:
+          description: The priority after the change. Set only on `PRIORITY_CHANGED`, null otherwise.
+          oneOf:
+            - $ref: '#/components/schemas/SupportPriority'
+            - type: 'null'
+        actorRealm:
+          $ref: '#/components/schemas/SupportRealm'
+        actorDisplayName:
+          type: string
+        traceId:
+          oneOf:
+            - type: string
+            - type: 'null'
+        occurredAt:
+          type: string
+          format: date-time
+    SupportRequestDetail:
+      description: A request with its technical context, all messages and all events (oldest first; no `VIEWED`). Open object.
+      allOf:
+        - $ref: '#/components/schemas/SupportRequestSummary'
+        - type: object
+          required: [clientChannel, appVersion, route, lastTraceId, messages, events]
+          properties:
+            clientChannel:
+              type: string
+              enum: [web, mobile]
+            appVersion:
+              oneOf:
+                - type: string
+                - type: 'null'
+            route:
+              oneOf:
+                - type: string
+                - type: 'null'
+            lastTraceId:
+              oneOf:
+                - type: string
+                - type: 'null'
+            messages:
+              type: array
+              items:
+                $ref: '#/components/schemas/SupportMessage'
+            events:
+              type: array
+              items:
+                $ref: '#/components/schemas/SupportEvent'
+    SupportRequestPage:
+      type: object
+      description: Keyset page, newest activity first. No total count.
+      required: [items, nextCursor]
+      properties:
+        items:
+          type: array
+          items:
+            $ref: '#/components/schemas/SupportRequestSummary'
+        nextCursor:
+          oneOf:
+            - type: string
+              minLength: 1
+              maxLength: 512
+            - type: 'null'
+    ProblemDetails:
+      type: object
+      description: RFC 9457 problem. `type` is `urn:yapimarket:platform-problem:<kebab-case-code>`. Open object.
+      required: [type, title, status, detail, traceId, code]
+      properties:
+        type:
+          type: string
+        title:
+          type: string
+        status:
+          type: integer
+        detail:
+          type: string
+        instance:
+          type: string
+        traceId:
+          type: string
+        code:
+          $ref: '#/components/schemas/ErrorCode'
+        errors:
+          type: object
+          additionalProperties:
+            type: array
+            items:
+              type: string
+    PasswordRejectedProblem:
+      allOf:
+        - $ref: '#/components/schemas/ProblemDetails'
+        - type: object
+          properties:
+            reasons:
+              type: array
+              uniqueItems: true
+              items:
+                type: string
+                enum: [TooShort, TooLong, TooCommon, ContainsUserName, SameAsCurrent]

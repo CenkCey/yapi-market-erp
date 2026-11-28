@@ -1,0 +1,17 @@
+{
+  "name": "@yapi/shared-client",
+  "version": "0.0.0",
+  "private": true,
+  "description": "Framework-independent API types and thin client generated from docs/contracts/openapi.yaml (ADR-035).",
+  "type": "module",
+  "main": "src/index.ts",
+  "types": "src/index.ts",
+  "scripts": {
+    "typecheck": "tsc -p tsconfig.json --noEmit",
+    "test": "vitest run"
+  },
+  "devDependencies": {
+    "typescript": "~6.0.3",
+    "vitest": "5.0.5"
+  }
+}

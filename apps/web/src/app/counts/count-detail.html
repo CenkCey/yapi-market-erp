@@ -1,0 +1,158 @@
+<main id="main">
+  <a class="back-link" routerLink="/stok/sayim"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Sayımlar</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Sayım yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+    }
+    @case ('error') {
+      <h1 class="sr-only">Sayım</h1>
+      <div class="alert alert-error" role="alert">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M12 8v5M12 16.5v.01" /></svg>
+        @if (failure()?.kind === 'notFound') { <strong>Sayım bulunamadı.</strong> }
+        @else if (failure()?.kind === 'forbidden') { <strong>Yetkiniz yok.</strong> Sayımı görüntüleme izniniz bulunmuyor. }
+        @else {
+          <span><strong>Sayım yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+        }
+        <a class="btn btn-text" routerLink="/stok/sayim">Sayımlara dön</a>
+      </div>
+    }
+    @default {
+      @if (count(); as c) {
+        <header class="page-head">
+          <h1>Sayım #{{ c.stockCountId }} <app-count-status [status]="c.status" /></h1>
+          <p class="page-sub">Sayan {{ c.createdBy.displayName }} · {{ formatDateTime(c.createdAt) }}</p>
+        </header>
+
+        @if (justCreated()) {
+          <div class="alert alert-ok" role="status">Sayım #{{ c.stockCountId }} gönderildi. Stok değişmedi; onay bekliyor.</div>
+        }
+
+        <div class="alert count-banner" role="status" tabindex="-1" id="c-banner"
+          [class.alert-info]="c.status === 'SUBMITTED' || c.status === 'CANCELLED'" [class.alert-ok]="c.status === 'APPROVED'" [class.alert-warn]="c.status === 'REJECTED'">
+          <div class="alert-body">
+            @switch (c.status) {
+              @case ('SUBMITTED') { <b>Onay bekliyor</b><span>Stok henüz değişmedi. Onaylanırsa yalnızca fark işlenir; sayımdan sonra yapılan satışlar korunur.</span> }
+              @case ('APPROVED') { <b>Sayım onaylandı</b><span>Fark stoğa işlendi.</span> }
+              @case ('REJECTED') { <b>Sayım reddedildi</b><span>Stokta değişiklik yapılmadı.</span> }
+              @case ('CANCELLED') { <b>Sayım iptal edildi</b><span>Sayımı yapan kişi geri çekti. Stokta değişiklik yapılmadı.</span> }
+              @default { <b>{{ c.status }}</b> }
+            }
+            @if (c.closedAt) { <span class="alert-meta">{{ c.closedBy?.displayName }} · {{ formatDateTime(c.closedAt) }}</span> }
+          </div>
+        </div>
+
+        @if (notice(); as n) {
+          <div [class]="'alert ' + n.cls" role="alert">
+            <div class="alert-body"><span>{{ n.text }}</span>@if (n.detail) { <span class="alert-meta">{{ n.detail }}</span> }</div>
+          </div>
+        }
+
+        <section class="glass-card table-card fit" aria-labelledby="cl-h">
+          <div class="card-head">
+            <div>
+              <h2 id="cl-h">Satırlar <span class="badge-count">{{ c.lines.length }}</span></h2>
+              <p>Sistem stoğu, sayımın gönderildiği andaki değerdir.</p>
+            </div>
+            @if (c.lines.length > 5) {
+              <label class="check"><input type="checkbox" [checked]="onlyDiff()" (change)="onlyDiff.set($any($event.target).checked)" /> Yalnızca farklı satırlar</label>
+            }
+          </div>
+          <div class="sr-only" aria-live="polite">{{ shown().length }} satır gösteriliyor</div>
+          <div class="table-wrap">
+            <table class="grid cards count-detail">
+              <caption class="sr-only">Sayım satırları</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Ürün</th>
+                  <th scope="col" class="num">Varyant No</th>
+                  <th scope="col">Konum</th>
+                  <th scope="col" class="num" title="Sayım anındaki stok">Sistem</th>
+                  <th scope="col" class="num">Sayılan</th>
+                  <th scope="col" class="num">Fark</th>
+                  <th scope="col">Neden</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (l of shown(); track l.lineId) {
+                  @let d = diffView(l.countedQuantity, l.systemQuantity);
+                  <tr>
+                    <td class="c-full"><span class="p-name">{{ l.productFamilyName }}@if (!l.isActive) { <span class="badge badge-off">Pasif</span> }</span><span class="p-sku">{{ l.sku }}</span></td>
+                    <td class="num" data-l="Varyant No"><a class="code var-link" [routerLink]="['/urunler', l.variantId]" [attr.aria-label]="'Varyant ' + l.variantId">{{ l.variantId }}</a></td>
+                    <td data-l="Konum"><span class="badge-count badge-loc">{{ locationLabel[l.location] }}</span></td>
+                    <td class="num" data-l="Sistem">{{ formatQuantity(l.systemQuantity) }} {{ l.unit.code }}</td>
+                    <td class="num cell-price" data-l="Sayılan">{{ formatQuantity(l.countedQuantity) }} {{ l.unit.code }}</td>
+                    <td class="num" data-l="Fark">
+                      <span class="diff" [class.diff-up]="d.dir === 'up'" [class.diff-down]="d.dir === 'down'" [class.diff-eq]="d.dir === 'eq'">
+                        @switch (d.dir) {
+                          @case ('up') { <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 19V5M6 11l6-6 6 6" /></svg> }
+                          @case ('down') { <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M6 13l6 6 6-6" /></svg> }
+                          @default { <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9h12M6 15h12" /></svg> }
+                        }
+                        {{ d.text }} <span class="diff-word">{{ d.dir === 'up' ? 'fazla' : d.dir === 'down' ? 'eksik' : 'fark yok' }}</span>
+                      </span>
+                    </td>
+                    <td data-l="Neden">{{ reasonLabel[l.reason] ?? l.reason }}@if (l.note) { <span class="p-sku note-wrap">{{ l.note }}</span> }</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="card-foot">
+            <span class="muted">{{ c.lines.length }} satır</span>
+            <span class="diff diff-up">{{ summary().up }} <span class="diff-word">fazla</span></span>
+            <span class="diff diff-down">{{ summary().down }} <span class="diff-word">eksik</span></span>
+            <span class="diff diff-eq">{{ summary().eq }} <span class="diff-word">fark yok</span></span>
+          </div>
+        </section>
+
+        @if (isSubmitted() && (canDecide() || canCancel())) {
+          <div class="decision-bar" role="region" aria-label="Sayım kararı">
+            <div class="decision-info">
+              @if (canDecide()) {
+                <b>{{ summary().up + summary().down }} satırda stok değişecek</b>
+                <span class="muted">{{ summary().up }} fazla · {{ summary().down }} eksik · {{ summary().eq }} satırda fark yok</span>
+              } @else {
+                <b>Bu sizin sayımınız.</b>
+                @if (isApprover()) { <span class="muted">Onay için başka bir yönetici gerekir (dört göz kuralı).</span> }
+              }
+            </div>
+            @if (canDecide()) {
+              <button type="button" class="btn" (click)="open('reject')">Reddet</button>
+              <button type="button" class="btn btn-primary" (click)="open('approve')">Onayla</button>
+            }
+            @if (canCancel()) { <button type="button" class="btn btn-danger-ghost bordered" (click)="open('cancel')">Sayımı iptal et</button> }
+          </div>
+        }
+
+        @if (dialog(); as kind) {
+          <div class="modal-scrim">
+            <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="d-title" appModal [busy]="busy()" (dismissed)="dialog.set(null)">
+              <div class="modal-head">
+                <h2 id="d-title">Sayım #{{ c.stockCountId }} {{ kind === 'approve' ? 'onaylansın mı?' : kind === 'reject' ? 'reddedilsin mi?' : 'iptal edilsin mi?' }}</h2>
+                <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy()" (click)="dialog.set(null)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+              </div>
+              @switch (kind) {
+                @case ('approve') {
+                  @if (summary().up + summary().down === 0) { <p>Hiçbir satırda fark yok. Onaylarsanız stok hareketi oluşmaz.</p> }
+                  @else { <p>Onaylarsanız {{ summary().up + summary().down }} satırdaki fark stoğa işlenir: {{ summary().up }} fazla, {{ summary().down }} eksik. {{ summary().eq }} satırda fark yok, bunlar için işlem yapılmaz. Bu işlem geri alınamaz.</p> }
+                }
+                @case ('reject') { <p>Stokta değişiklik olmaz. Sayımı yapan kişi gerekirse yeni sayım girebilir. Bu işlem geri alınamaz.</p> }
+                @default { <p>Sayım geri çekilir, stokta değişiklik olmaz. Bu varyantlar için yeniden sayım girebilirsiniz. Bu işlem geri alınamaz.</p> }
+              }
+              @if (dialogError()) { <div class="alert alert-error" role="alert">{{ dialogError() }}</div> }
+              <div class="modal-acts">
+                <button type="button" class="btn" data-autofocus [disabled]="busy()" (click)="dialog.set(null)">Vazgeç</button>
+                <button type="button" class="btn" [class.btn-primary]="kind === 'approve'" [class.btn-danger]="kind !== 'approve'" [disabled]="busy()" (click)="confirm()">
+                  @if (busy()) { {{ kind === 'approve' ? 'Onaylanıyor…' : kind === 'reject' ? 'Reddediliyor…' : 'İptal ediliyor…' }} }
+                  @else { {{ kind === 'approve' ? 'Onayla' : kind === 'reject' ? 'Reddet' : 'Sayımı iptal et' }} }
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+    }
+  }
+</main>

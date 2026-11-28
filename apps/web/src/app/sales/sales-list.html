@@ -1,0 +1,106 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Satışlar @if (state() === 'ready' || state() === 'empty') { <span class="badge-count" [attr.aria-label]="totalCount() + ' satış kaydı'">{{ totalCount() }}</span> }</h1>
+    @if (canCreate()) { <div class="head-actions"><a class="btn btn-primary" routerLink="/satis/yeni">Satış girişi</a></div> }
+    <p class="page-sub">Tamamlanan ve iptal edilen satış kayıtları.</p>
+  </header>
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="filter-pill" [class.is-set]="status() !== 'all'">
+      <label for="f-status">Durum</label>
+      <select id="f-status" (change)="onStatus($any($event.target).value)">
+        <option value="all" [selected]="status() === 'all'">Tümü</option>
+        <option value="COMPLETED" [selected]="status() === 'COMPLETED'">Tamamlandı</option>
+        <option value="CANCELLED" [selected]="status() === 'CANCELLED'">İptal</option>
+      </select>
+    </div>
+    <div class="filter-pill" [class.is-set]="!!range().from">
+      <label for="f-from">Başlangıç</label>
+      <input id="f-from" type="date" lang="tr" [value]="range().from ?? ''" [attr.aria-invalid]="rangeError() ? 'true' : null" [attr.aria-describedby]="rangeError() ? 'f-range-err' : null" (change)="onDate('from', $any($event.target).value)" />
+    </div>
+    <div class="filter-pill" [class.is-set]="!!range().to">
+      <label for="f-to">Bitiş</label>
+      <input id="f-to" type="date" lang="tr" [value]="range().to ?? ''" [attr.aria-invalid]="rangeError() ? 'true' : null" [attr.aria-describedby]="rangeError() ? 'f-range-err' : null" (change)="onDate('to', $any($event.target).value)" />
+    </div>
+    @if (range().from || range().to) { <button type="button" class="btn btn-text" (click)="clearRange()">Aralığı temizle</button> }
+    @if (rangeError(); as e) { <p id="f-range-err" class="field-error" role="alert">{{ e }}</p> }
+  </section>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Satışlar yükleniyor">
+        <div class="skeleton" aria-hidden="true">
+          @for (n of [1, 2, 3]; track n) { <div class="skeleton-row sales-skel"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="glass-card table-card fit">
+        @if (failure()?.kind === 'forbidden') {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg></span>
+            <p class="empty-title">Yetkiniz yok</p>
+            <p>Satışları görüntüleme izniniz bulunmuyor.</p>
+          </div>
+        } @else {
+          <div class="alert alert-error" role="alert">
+            <span><strong>Satışlar yüklenemedi.</strong> {{ failure()?.message }}</span>
+            @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+          </div>
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card table-card fit">
+        <div class="empty-state">
+          <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 3h12v18l-3-2-3 2-3-2-3 2zM9 8h6M9 12h6" /></svg></span>
+          <p class="empty-title">Henüz satış yok</p>
+          <p>Yapılan satışlar burada listelenir.</p>
+          @if (canCreate()) { <a class="btn btn-primary" routerLink="/satis/yeni">Satış girişi</a> }
+        </div>
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card fit">
+        <div class="table-wrap">
+          <table class="grid cards sales-grid">
+            <caption class="sr-only">Satışlar</caption>
+            <colgroup><col class="c-no" /><col class="c-date" /><col class="c-cnt" /><col class="c-st" /><col /><col class="c-chev" /></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">No</th>
+                <th scope="col">Tarih</th>
+                <th scope="col" class="num">Satır</th>
+                <th scope="col">Durum</th>
+                <th scope="col">Kaydeden</th>
+                <th scope="col"><span class="sr-only">Detay</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (s of items(); track s.saleId) {
+                <tr class="row-link" (click)="onRowClick($event, s.saleId)">
+                  <td class="c-full"><a class="row-title" [routerLink]="['/satis', s.saleId]">Satış #{{ s.saleId }}</a></td>
+                  <td class="cell-muted" data-l="Tarih">{{ formatDateTime(s.createdAt) }}</td>
+                  <td class="num" data-l="Satır">{{ s.lineCount }}</td>
+                  <td data-l="Durum"><app-sale-status [status]="s.status" /></td>
+                  <td data-l="Kaydeden">{{ s.createdBy.displayName }}</td>
+                  <td class="row-chev-cell hide-sm" aria-hidden="true"><svg class="chev" viewBox="0 0 16 16"><path d="M6 3l5 5-5 5" /></svg></td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        @if (totalPages() > 1) {
+          <nav class="pager" aria-label="Sayfalama">
+            <span class="muted pager-count" role="status">{{ totalCount() }} kayıt</span>
+            <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+            <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+            <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+          </nav>
+        } @else {
+          <p class="muted pager-count count-foot" role="status">{{ totalCount() }} kayıt</p>
+        }
+      </div>
+    }
+  }
+</main>

@@ -1,0 +1,13 @@
+<Project Sdk="Microsoft.NET.Sdk.Web">
+  <!-- ADR-057 P3: vendor support host. References ONLY Domain and Platform.Infrastructure (never Application, Infrastructure or Api of the company). S1: CLI only, no endpoints. -->
+  <PropertyGroup>
+    <UserSecretsId>yapimarket-platform-dev</UserSecretsId>
+  </PropertyGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\YapiMarket.Domain\YapiMarket.Domain.csproj" />
+    <ProjectReference Include="..\YapiMarket.Platform.Infrastructure\YapiMarket.Platform.Infrastructure.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YapiMarket.Platform.Tests" />
+  </ItemGroup>
+</Project>

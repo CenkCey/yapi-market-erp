@@ -1,0 +1,54 @@
+<div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestClose()">
+  <form class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="uc-title" appModal [busy]="submitting()" (dismissed)="requestClose()" (submit)="submit($event)" novalidate [attr.aria-busy]="submitting()">
+    <div class="modal-head">
+      <h2 id="uc-title">Yeni kullanıcı</h2>
+      <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="requestClose()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <p>Hesap etkin olarak açılır. Kullanıcı ilk girişte şifresini değiştirmek zorundadır.</p>
+    @if (failure(); as f) { <div class="alert" [class.alert-warn]="f.kind === 'network'" [class.alert-error]="f.kind !== 'network'" role="alert"><span>{{ f.message }}</span></div> }
+
+    <div class="field">
+      <label for="uc-userName">Kullanıcı adı<span aria-hidden="true"> *</span><span class="sr-only"> (zorunlu)</span></label>
+      <input id="uc-userName" class="code" type="text" maxlength="64" autocapitalize="none" autocomplete="off" spellcheck="false" data-autofocus
+        [value]="userName()" (input)="userName.set($any($event.target).value); edited('userName')"
+        [attr.aria-invalid]="errors()['userName'] ? 'true' : null" aria-describedby="uc-userName-help uc-userName-err" />
+      <span class="helper" id="uc-userName-help">Giriş adı: harf, rakam, nokta, tire, alt çizgi. Küçük harfe çevrilir ve sonradan değiştirilemez.</span>
+      @if (preview(); as p) { <span class="helper">Kaydedilecek ad: {{ p }}</span> }
+      @if (errors()['userName']) {
+        <span class="field-error" role="alert" id="uc-userName-err">{{ errors()['userName'] }}
+          @if (duplicateSuffix()) { Önceki deneme kaydedilmiş olabilir; listeyi kontrol edin. <button type="button" class="btn btn-text" (click)="close(userName().trim().toLowerCase())">Listede ara</button> }
+        </span>
+      }
+    </div>
+
+    <div class="field">
+      <label for="uc-displayName">Görünen ad<span aria-hidden="true"> *</span><span class="sr-only"> (zorunlu)</span></label>
+      <input id="uc-displayName" type="text" maxlength="100" autocomplete="off" [value]="displayName()" (input)="displayName.set($any($event.target).value); edited('displayName')"
+        [attr.aria-invalid]="errors()['displayName'] ? 'true' : null" aria-describedby="uc-displayName-help uc-displayName-err" />
+      <span class="helper" id="uc-displayName-help">Ekranlarda ve kayıtlarda bu ad görünür.</span>
+      @if (errors()['displayName']) { <span class="field-error" role="alert" id="uc-displayName-err">{{ errors()['displayName'] }}</span> }
+    </div>
+
+    <app-role-picker prefix="uc-roles" [(roles)]="roles" [error]="errors()['roles'] || null" (rolesChange)="edited('roles')" />
+
+    <app-password-field fieldId="uc-password" label="İlk şifre" [required]="true" [(value)]="password" [showHints]="true" [userName]="userName().trim() || null"
+      [error]="errors()['password'] || null" [rejections]="rejections()" (edited)="edited('password')" />
+
+    <div class="modal-acts">
+      <button type="button" class="btn" [disabled]="submitting()" (click)="requestClose()">Vazgeç</button>
+      @if (!forbidden()) {
+        <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">{{ submitting() ? 'Oluşturuluyor…' : 'Kullanıcıyı oluştur' }}</button>
+      }
+    </div>
+  </form>
+  @if (confirmDiscard()) {
+    <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="uc-discard" appModal (dismissed)="confirmDiscard.set(false)">
+      <div class="modal-head"><h2 id="uc-discard">Değişiklikler atılsın mı?</h2></div>
+      <p>Kaydedilmemiş değişiklikler kaybolacak.</p>
+      <div class="modal-acts">
+        <button type="button" class="btn btn-primary" data-autofocus (click)="confirmDiscard.set(false)">Düzenlemeye dön</button>
+        <button type="button" class="btn btn-danger" (click)="close(null)">Değişiklikleri at</button>
+      </div>
+    </div>
+  }
+</div>

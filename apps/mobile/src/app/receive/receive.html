@@ -1,0 +1,129 @@
+<header class="hdr">
+  <a class="bk" routerLink="/teslim-al" aria-label="Geri: Teslim"><svg icon="back"></svg><span>Teslim</span></a>
+  <span class="spacer"></span>
+  @if (unknown()) {
+    @if (!discardAsk()) {
+      <button type="button" class="hact danger" [disabled]="busy()" (click)="discardAsk.set(true)">Vazgeç…</button>
+    }
+  } @else if (ship() && !result()) {
+    <button type="button" class="hact refresh icon" aria-label="Yenile" [disabled]="busy()" (click)="load()"><svg icon="refresh"></svg></button>
+  }
+</header>
+<ion-content>
+  <main class="screen">
+    @if (loading() && !ship()) {
+      <div role="status" aria-label="Sevkiyat yükleniyor" class="list"><span class="skel" style="height: 6rem"></span></div>
+    }
+    @if (loadError(); as e) {
+      <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ e.message }}</span></p>
+      @if (e.kind === 'notFound') { <a class="btn2" routerLink="/teslim-al">Teslim listesine dön</a> }
+      @else if (canRetry(e.kind)) { <button type="button" class="btn2" (click)="load()"><svg icon="refresh"></svg>Tekrar dene</button> }
+      @else { <a class="btn2" routerLink="/ana">Ana sayfaya dön</a> }
+    }
+    @if (notice(); as n) {
+      <p [class]="'banner ' + n.cls" [attr.role]="n.cls === 'banner-error' ? 'alert' : 'status'">{{ n.text }}</p>
+    }
+    @if (ship(); as s) {
+      @let fr = s.unit.allowsFractionalQuantity;
+      @if (result(); as r) {
+        @let t = resultText(r);
+        <section class="res" role="status" aria-label="Sonuç">
+          <div class="ring draw" [class.ok]="r.status === 'RECEIVED'" [class.warn]="r.status !== 'RECEIVED'"><svg [icon]="r.status === 'RECEIVED' ? 'check' : 'warn'"></svg></div>
+          <h1 #resultTitle tabindex="-1" class="s24 b">{{ t.title }}</h1>
+          @if (t.note) { <p class="s17">{{ t.note }}</p> }
+          <p class="s17 muted">{{ r.productFamilyName }} · SKU: <span class="mono">{{ r.sku }}</span></p>
+          @if (r.receivedAt) { <p class="s17 muted">{{ formatDateTime(r.receivedAt) }}@if (r.receivedBy) { · {{ r.receivedBy.displayName }} }</p> }
+        </section>
+        @if (next(); as nx) {
+          <div class="card next">
+            <p class="sec">Sıradaki</p>
+            <p class="b">{{ nx.name }}</p>
+            <p class="s13 muted mono">{{ nx.sku }}</p>
+          </div>
+        }
+      } @else {
+        <div>
+          <h1 class="s24 b">{{ s.productFamilyName }}</h1>
+          <p class="s17 muted">SKU: <span class="mono">{{ s.sku }}</span> · No <span class="mono">{{ s.variantId }}</span></p>
+          <p class="s17 muted">{{ s.shippedBy.displayName }} · <time [attr.datetime]="s.shippedAt">{{ formatDateTime(s.shippedAt) }}</time></p>
+        </div>
+        <div class="card row2" style="align-items: center; justify-content: space-between">
+          <span class="s17 muted">Gönderilen</span>
+          <span style="text-align: right"><b class="mono s24">{{ formatQty(s.quantity, fr) }}</b>&nbsp;<span class="s17 muted">{{ s.unit.name }}</span></span>
+        </div>
+
+        @if (unknown(); as u) {
+          <p class="banner banner-warn" role="status"><svg icon="clock"></svg><span>Sonucu bilinmiyor: {{ formatQty(u.receivedQuantity, fr) }} {{ s.unit.name }} teslim alma gönderildi ama yanıt alınamadı. Miktar kilitli.</span></p>
+          <div class="ro lock" role="group" aria-label="Gönderilen teslim, kilitli">
+            <div class="ro-top"><span>Gönderilen teslim</span><span class="st2"><svg icon="lock"></svg>Kilitli</span></div>
+            <div class="ro-val"><span class="ro-lock">{{ formatQty(u.receivedQuantity, fr) }}</span><span class="u">{{ s.unit.name }}</span></div>
+          </div>
+          <p class="s17 muted">"Tekrar dene" aynı işlemi güvenle yineler; iki kez kaydedilmez.</p>
+          @if (discardAsk()) {
+            <p class="banner banner-warn" role="status"><svg icon="warn"></svg><span>Vazgeçerseniz bu işlemin kaydı silinir; sunucuda uygulanmış olsa bile burada görünmez. Emin misiniz?</span></p>
+            <div class="row2">
+              <button type="button" class="btn2 danger" [disabled]="busy()" (click)="discard()">Evet, vazgeç</button>
+              <button type="button" class="btn2" [disabled]="busy()" (click)="discardAsk.set(false)">Geri</button>
+            </div>
+          }
+        } @else if (s.status === 'IN_TRANSIT' && canWrite()) {
+          <p class="s17 muted">Teslim aldığınız miktar gönderilenle dolu; eksikse düzeltin.</p>
+        } @else if (s.status === 'IN_TRANSIT') {
+          <p class="banner banner-info" role="status"><svg icon="lock"></svg><span>Bu sevkiyatı teslim alma yetkiniz yok.</span></p>
+        } @else {
+          <p class="banner banner-info" role="status"><svg icon="info"></svg><span>Bu sevkiyat artık yolda değil.</span></p>
+        }
+      }
+    }
+  </main>
+</ion-content>
+
+@if (ship(); as s) {
+  @let fr = s.unit.allowsFractionalQuantity;
+  @if (result()) {
+    <div class="foot">
+      @if (next(); as nx) {
+        <button type="button" class="act" (click)="goNext()"><span>Sıradaki teslimat</span><span class="r"><b> {{ queue().length }}</b><svg icon="arrow"></svg></span></button>
+        <a class="btn2" routerLink="/teslim-al">Teslim listesi</a>
+      } @else {
+        <a class="act" routerLink="/teslim-al"><span>Teslim listesi</span><svg icon="arrow"></svg></a>
+        <a class="btn2" routerLink="/ana">Ana sayfa</a>
+      }
+    </div>
+  } @else if (unknown()) {
+    <div class="foot">
+      <button type="button" class="btn2" [disabled]="busy()" (click)="checkStatus()"><svg icon="eye"></svg>Durumu kontrol et</button>
+      <button type="button" class="act" [disabled]="busy() || offline()" (click)="resend()"><span>{{ busy() ? 'Gönderiliyor…' : 'Tekrar dene' }}</span><svg icon="refresh"></svg></button>
+    </div>
+  } @else if (s.status === 'IN_TRANSIT' && canWrite()) {
+    <div class="foot" role="group" aria-label="Teslim al">
+      <div class="ro" [class.err]="fieldError()">
+        <div class="ro-top">
+          <label for="qty">Teslim aldığınız</label>
+          @if (short() && !fieldError()) { <span class="st2 warn" aria-live="polite">{{ missing() }} eksik</span> }
+        </div>
+        <div class="ro-val">
+          <input class="ro-in" id="qty" inputmode="none" autocomplete="off" placeholder="—" [value]="draft()" (input)="setDraft($any($event.target).value)" [disabled]="busy()"
+            (keydown.enter)="submit()" [attr.aria-invalid]="fieldError() ? 'true' : null" [attr.aria-describedby]="'qty-unit' + (fieldError() ? ' qty-err' : short() ? ' qty-short' : '')" />
+          <span class="u" id="qty-unit">{{ s.unit.name }}</span>
+        </div>
+        @if (fieldError(); as fe) {
+          <p id="qty-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ fe }}</span></p>
+        } @else if (short()) {
+          <p id="qty-short" class="msg warn" role="status"><svg icon="warn"></svg><span>Eksik teslim: fark kaydedilir ve yönetici incelemesine gider.</span></p>
+        }
+      </div>
+      @if (zeroAsk()) {
+        <p class="banner banner-warn" role="status"><svg icon="warn"></svg><span>Hiç teslim almadığınızı onaylıyor musunuz? Fark yönetici incelemesine gider.</span></p>
+        <div class="row2">
+          <button type="button" class="btn2" [disabled]="busy()" (click)="zeroAsk.set(false)">Vazgeç</button>
+          <button type="button" class="btn2 dangerfill" [disabled]="busy() || offline()" (click)="submit()">Evet, 0 teslim al</button>
+        </div>
+      } @else {
+        <app-keypad [value]="draft()" [fraction]="fr" [maxLength]="13" [disabled]="busy()" (valueChange)="setDraft($event)"
+          [actionLabel]="busy() ? 'Kaydediliyor…' : short() ? 'Eksik teslim al' : 'Tamamını teslim al'"
+          [actionValue]="busy() ? null : formatQty(short() ? parsed()! : s.quantity, fr)" actionIcon="check" [actionDisabled]="busy() || !valid() || offline()" (action)="submit()" />
+      }
+    </div>
+  }
+}

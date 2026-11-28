@@ -1,0 +1,7 @@
+<Project>
+  <!-- Lead-owned: shared settings for all test projects. -->
+  <Import Project="$([MSBuild]::GetPathOfFileAbove('Directory.Build.props', '$(MSBuildThisFileDirectory)../'))" />
+  <ItemGroup Condition="'$(OutputType)' == 'Exe'">
+    <Using Include="Xunit" />
+  </ItemGroup>
+</Project>

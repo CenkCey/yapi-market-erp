@@ -1,0 +1,197 @@
+<main id="main">
+  <a class="back-link" routerLink="/yonetim/kullanicilar"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Kullanıcılar</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div role="status" aria-busy="true" aria-label="Kullanıcı yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+    }
+    @case ('missing') {
+      <h1>Kullanıcı</h1>
+      <div class="alert alert-info" role="status"><span>Kullanıcı bulunamadı.</span> <a class="btn btn-text" routerLink="/yonetim/kullanicilar">Kullanıcılara dön</a></div>
+    }
+    @case ('forbidden') {
+      <h1>Kullanıcı</h1>
+      <div class="alert alert-error" role="alert">Bu sayfayı görüntüleme yetkiniz yok.</div>
+    }
+    @case ('error') {
+      <h1>Kullanıcı</h1>
+      <div class="alert alert-error" role="alert"><span>Kullanıcı yüklenemedi.</span> <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button></div>
+    }
+    @default {
+      @if (user(); as u) {
+        <header class="page-head">
+          <h1>{{ u.displayName }}</h1>
+          <p class="page-sub">
+            <span class="chip-code code">{{ u.userName }}</span>
+            <span class="badge" [class.badge-ok]="u.isActive" [class.badge-off]="!u.isActive">{{ u.isActive ? 'Aktif' : 'Pasif' }}</span>
+            @if (u.mustChangePassword) { <span class="badge badge-warn">Şifre değişimi bekliyor</span> }
+            @if (own()) { <span class="chip-code chip-self">Siz</span> }
+          </p>
+        </header>
+
+        @if (flash(); as f) {
+          @if (f.card === 'page') { <div class="alert" [class.alert-ok]="f.kind === 'ok'" [class.alert-info]="f.kind === 'info'" [class.alert-warn]="f.kind === 'warn'" role="status">{{ f.text }}</div> }
+        }
+        @if (error(); as e) {
+          @if (e.card === 'page') { <div class="alert alert-error" role="alert" data-user-alert tabindex="-1"><span>{{ e.failure.message }}</span> <button type="button" class="btn btn-text" (click)="retry()">Yenile</button></div> }
+        }
+        @if (writeForbidden()) { <div class="alert alert-error" role="alert">Bu işlem için yetkiniz yok.</div> }
+
+        <div class="variant-grid user-grid">
+          <div class="user-col">
+            <!-- Card A: profile -->
+            <section class="glass-card card-form" aria-labelledby="ud-a">
+              <div class="card-head"><div><h2 id="ud-a">Profil</h2><p>Kullanıcının adı ve kayıt bilgisi.</p></div></div>
+              <div class="card-body">
+                @if (!u.isActive) { <div class="alert alert-info">Bu hesap pasif.</div> }
+                <dl class="details">
+                  <dt>Kullanıcı adı</dt><dd><span class="chip-code code">{{ u.userName }}</span><span class="muted">Değiştirilemez.</span></dd>
+                  <dt>Oluşturulma</dt><dd>{{ formatDateTime(u.createdAt) }}</dd>
+                  @if (!u.isActive && u.deactivatedAt) { <dt>Pasife alınma</dt><dd>{{ formatDateTime(u.deactivatedAt) }}</dd> }
+                </dl>
+                @if (flash(); as f) { @if (f.card === 'profile') { <div class="alert alert-ok" role="status">{{ f.text }}</div> } }
+                @if (error(); as e) { @if (e.card === 'profile') { <ng-container *ngTemplateOutlet="cardError; context: { $implicit: e }" /> } }
+                <div class="field">
+                  <label for="ud-name">Görünen ad<span aria-hidden="true"> *</span><span class="sr-only"> (zorunlu)</span></label>
+                  <input id="ud-name" type="text" maxlength="100" autocomplete="off" [value]="nameDraft()" (input)="nameDraft.set($any($event.target).value); fieldErrors.set({})"
+                    [attr.aria-invalid]="fieldErrors()['displayName'] ? 'true' : null" aria-describedby="ud-name-err" />
+                  @if (fieldErrors()['displayName']; as fe) { <span class="field-error" role="alert" id="ud-name-err">{{ fe }}</span> }
+                </div>
+              </div>
+              <div class="card-foot">
+                <button type="button" class="btn btn-primary" [class.is-busy]="busy() === 'profile'" [disabled]="!nameDirty() || busy() !== null || writeForbidden()" [attr.aria-disabled]="!nameDirty()" (click)="saveName()">{{ busy() === 'profile' ? 'Kaydediliyor…' : 'Kaydet' }}</button>
+              </div>
+            </section>
+
+            <!-- Card B: roles -->
+            <section class="glass-card card-form" aria-labelledby="ud-b">
+              <div class="card-head"><div><h2 id="ud-b">Roller</h2><p>Rol değişikliği bir sonraki istekte geçerli olur; kullanıcının oturumu kapanmaz.</p></div></div>
+              <div class="card-body">
+                @if (flash(); as f) { @if (f.card === 'roles') { <div class="alert alert-ok" role="status">{{ f.text }}</div> } }
+                @if (error(); as e) { @if (e.card === 'roles') { <ng-container *ngTemplateOutlet="cardError; context: { $implicit: e }" /> } }
+                <app-role-picker prefix="ud-roles" [hideLegend]="true" [(roles)]="rolesDraft" [locked]="lockedRoles()" [disabled]="writeForbidden() || busy() !== null" [error]="fieldErrors()['roles'] || (rolesDraft().length === 0 ? 'En az bir rol seçin.' : null)" />
+              </div>
+              <div class="card-foot">
+                @if (rolesDirty()) { <button type="button" class="btn btn-text" [disabled]="busy() !== null" (click)="discardRoles()">Değişiklikleri at</button> }
+                <button type="button" class="btn btn-primary" [class.is-busy]="busy() === 'roles'" [disabled]="!rolesDirty() || rolesDraft().length === 0 || busy() !== null || writeForbidden()" (click)="saveRoles()">{{ busy() === 'roles' ? 'Kaydediliyor…' : 'Rolleri kaydet' }}</button>
+              </div>
+            </section>
+          </div>
+
+          <div class="user-col">
+            <!-- Card C: status -->
+            <section class="glass-card card-form" aria-labelledby="ud-c">
+              <div class="card-head"><div><h2 id="ud-c">Hesap durumu</h2></div></div>
+              <div class="card-body">
+                @if (flash(); as f) { @if (f.card === 'status') { <div class="alert" [class.alert-ok]="f.kind === 'ok'" [class.alert-info]="f.kind === 'info'" role="status">{{ f.text }}</div> } }
+                @if (error(); as e) { @if (e.card === 'status') { <ng-container *ngTemplateOutlet="cardError; context: { $implicit: e }" /> } }
+                @if (u.isActive) {
+                  <p>Hesap etkin. Pasife alınırsa kullanıcı giriş yapamaz ve tüm oturumları hemen kapanır.</p>
+                } @else {
+                  <p>Hesap pasif ({{ u.deactivatedAt ? formatDateTime(u.deactivatedAt) : '-' }} tarihinden beri). Giriş yapamaz.</p>
+                }
+                @if (own()) {
+                  <p class="muted">Kendi hesabınızı pasife alamazsınız. Başka bir Yönetici yapabilir.</p>
+                } @else if (!writeForbidden()) {
+                  @if (u.isActive) {
+                    <button type="button" class="btn btn-danger-ghost bordered" [disabled]="anyDirty() || busy() !== null" (click)="openDialog('deactivate')">Pasife al</button>
+                    @if (anyDirty()) { <span class="helper">Önce değişiklikleri kaydedin ya da atın.</span> }
+                  } @else {
+                    <button type="button" class="btn btn-secondary" [class.is-busy]="busy() === 'status'" [disabled]="busy() !== null" (click)="reactivate()">{{ busy() === 'status' ? 'İşleniyor…' : 'Yeniden etkinleştir' }}</button>
+                  }
+                }
+              </div>
+            </section>
+
+            <!-- Card D: security -->
+            <section class="glass-card card-form" aria-labelledby="ud-d">
+              <div class="card-head"><div><h2 id="ud-d">Güvenlik</h2></div></div>
+              <div class="card-body">
+                @if (flash(); as f) { @if (f.card === 'security') { <div class="alert alert-ok" role="status">{{ f.text }}</div> } }
+                @if (error(); as e) { @if (e.card === 'security') { <ng-container *ngTemplateOutlet="cardError; context: { $implicit: e }" /> } }
+                <p class="sec-status"><b>Şifre durumu:</b> @if (u.mustChangePassword) { <span class="badge badge-warn">Bekliyor</span> Kullanıcı ilk girişte şifresini değiştirecek. } @else { <span class="badge badge-ok">Belirlendi</span> Kullanıcı şifresini belirlemiş. }</p>
+                @if (own()) {
+                  <p>Kendi şifrenizi değiştirmek için <a class="btn btn-text" routerLink="/hesabim/sifre">Şifremi değiştir</a></p>
+                  <p class="muted">Kendi oturumlarınızı bu ekrandan sonlandıramazsınız.</p>
+                } @else if (!writeForbidden()) {
+                  <div class="sec-row"><button type="button" class="btn btn-secondary" [disabled]="busy() !== null" (click)="openDialog('reset')">Şifreyi sıfırla</button><span class="muted">Yeni bir şifre belirlersiniz. Tüm oturumlar kapanır.</span></div>
+                  <div class="sec-row"><button type="button" class="btn btn-secondary" [disabled]="busy() !== null" (click)="openDialog('revoke')">Oturumları sonlandır</button><span class="muted">Kullanıcıyı tüm cihazlardan çıkarır; şifre değişmez.</span></div>
+                }
+              </div>
+            </section>
+
+            <!-- Card E: audit links, only when the audit route exists and Audit.View is held -->
+            @if (canAudit()) {
+              <section class="glass-card card-form" aria-labelledby="ud-e">
+                <div class="card-head"><div><h2 id="ud-e">Kayıtlar</h2></div></div>
+                <div class="card-body">
+                  <a class="audit-link" routerLink="/yonetim/denetim" [queryParams]="{ varlik: 'User:' + u.userId }">
+                    <span><strong>Bu kullanıcıyla ilgili değişiklikler</strong><span class="muted">Bu kullanıcıya uygulananlar</span></span><span aria-hidden="true">›</span>
+                  </a>
+                  <a class="audit-link" routerLink="/yonetim/denetim" [queryParams]="{ yapan: u.userId }">
+                    <span><strong>Bu kullanıcının yaptığı işlemler</strong><span class="muted">Bu kullanıcının başkalarına yaptıkları</span></span><span aria-hidden="true">›</span>
+                  </a>
+                </div>
+              </section>
+            }
+          </div>
+        </div>
+
+        @switch (dialog()) {
+          @case ('reset') {
+            <app-user-reset-dialog [user]="u" (done)="onResetDone($event)" (closed)="closeDialog()" />
+          }
+          @case ('revoke') {
+            <div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && closeDialog()">
+              <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="ud-rv" appModal [busy]="busy() === 'dialog'" (dismissed)="closeDialog()">
+                <div class="modal-head"><h2 id="ud-rv">{{ u.displayName }} oturumları sonlandırılsın mı?</h2></div>
+                <p>Kullanıcı açık olan tüm cihazlardan çıkarılır. Şifresi değişmez; yeniden giriş yapabilir.</p>
+                @if (dialogFailure(); as f) { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span></div> }
+                <div class="modal-acts">
+                  <button type="button" class="btn" data-autofocus [disabled]="busy() === 'dialog'" (click)="closeDialog()">Vazgeç</button>
+                  <button type="button" class="btn btn-danger" [class.is-busy]="busy() === 'dialog'" [disabled]="busy() === 'dialog'" (click)="revoke()">{{ busy() === 'dialog' ? 'İşleniyor…' : 'Oturumları sonlandır' }}</button>
+                </div>
+              </div>
+            </div>
+          }
+          @case ('deactivate') {
+            <div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && closeDialog()">
+              <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="ud-dc" appModal [busy]="busy() === 'dialog'" (dismissed)="closeDialog()">
+                <div class="modal-head"><h2 id="ud-dc">{{ u.displayName }} pasife alınsın mı?</h2></div>
+                <p>Kullanıcı hemen tüm oturumlardan çıkarılır ve giriş yapamaz.</p>
+                <p>Geçmiş kayıtları korunur. İstediğiniz zaman yeniden etkinleştirebilirsiniz.</p>
+                @if (dialogFailure(); as f) { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span></div> }
+                <div class="modal-acts">
+                  <button type="button" class="btn" data-autofocus [disabled]="busy() === 'dialog'" (click)="closeDialog()">Vazgeç</button>
+                  <button type="button" class="btn btn-danger" [class.is-busy]="busy() === 'dialog'" [disabled]="busy() === 'dialog'" (click)="deactivate()">{{ busy() === 'dialog' ? 'İşleniyor…' : 'Pasife al' }}</button>
+                </div>
+              </div>
+            </div>
+          }
+        }
+      }
+    }
+  }
+</main>
+
+<!-- Error inside the card where the action started (6.5). Stale offers both reload paths. -->
+<ng-template #cardError let-e>
+  @switch (e.failure.kind) {
+    @case ('stale') {
+      <div class="alert alert-warn" role="alert" data-user-alert tabindex="-1">
+        <span>{{ e.failure.message }}</span>
+        <button type="button" class="btn btn-text" (click)="refreshStale(false)">Güncel hali yükle</button>
+        <button type="button" class="btn btn-text" (click)="refreshStale(true)">Yazdıklarımı koru ve yenile</button>
+      </div>
+    }
+    @case ('network') {
+      <div class="alert alert-warn" role="alert" data-user-alert tabindex="-1"><span>{{ e.failure.message }}</span> <button type="button" class="btn btn-text" (click)="retry()">Yenile</button></div>
+    }
+    @case ('passwordRejected') {
+      <div class="alert alert-error" role="alert" data-user-alert tabindex="-1"><span>{{ e.failure.message }}</span></div>
+    }
+    @default {
+      <div class="alert alert-error" role="alert" data-user-alert tabindex="-1"><span>{{ e.failure.message }}</span></div>
+    }
+  }
+</ng-template>

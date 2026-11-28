@@ -1,0 +1,190 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Stok durumu</h1>
+    <p class="page-sub">@if (state() === 'ready') { {{ totalCount() }} varyant · raf, depo ve yoldaki miktarlar }</p>
+  </header>
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="filter-pill" [class.is-set]="categoryId() !== undefined">
+      <label for="f-category">Kategori</label>
+      <select id="f-category" (change)="onCategory($any($event.target).value)">
+        <option value="" [selected]="categoryId() === undefined">Tümü</option>
+        @if (categoryMissing()) {
+          <option [value]="categoryId()" selected>Kategori #{{ categoryId() }}</option>
+        }
+        @for (c of categories(); track c.categoryId) {
+          <option [value]="c.categoryId" [selected]="categoryId() === c.categoryId">{{ c.name }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter-pill" [class.is-set]="activeFilter() !== 'all'">
+      <label for="f-active">Durum</label>
+      <select id="f-active" (change)="onActive($any($event.target).value)">
+        <option value="all" [selected]="activeFilter() === 'all'">Tümü</option>
+        <option value="active" [selected]="activeFilter() === 'active'">Aktif</option>
+        <option value="inactive" [selected]="activeFilter() === 'inactive'">Pasif</option>
+      </select>
+    </div>
+    <div class="filter-pill sort-pill">
+      <label for="f-sort">Sırala</label>
+      <select id="f-sort" (change)="onSortSelect($any($event.target).value)">
+        @for (o of sortOptions; track o.value) {
+          <option [value]="o.value" [selected]="sort() === o.value">{{ o.label }}</option>
+        }
+      </select>
+    </div>
+    <span class="seg-label" id="view-label">Görünüm</span>
+    <span class="seg" role="group" aria-labelledby="view-label">
+      <button type="button" [attr.aria-pressed]="view() === 'summary'" (click)="setView('summary')">Özet</button>
+      <button type="button" [attr.aria-pressed]="view() === 'detail'" (click)="setView('detail')">Ayrıntılı</button>
+    </span>
+    @if (belowMinimum()) {
+      <span class="filter-chip">{{ belowLabel() }} <button type="button" class="chip-x" (click)="clearBelow()" aria-label="Eşik filtresini kaldır">×</button></span>
+    }
+    @if (hasFilters()) {
+      <button type="button" class="btn filter-reset" (click)="resetFilters()">Filtreleri temizle</button>
+    }
+  </section>
+  @if (optionsFailed()) {
+    <p class="muted">Kategori seçenekleri yüklenemedi; filtreler sınırlı.</p>
+  }
+  @if (optionsTruncated()) {
+    <p class="muted">Kategori listesi çok uzun; tümü gösterilemiyor. Filtre seçenekleri eksik olabilir.</p>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card">
+        <div class="skeleton" role="status" aria-label="Stok yükleniyor">
+          @for (n of skeletonRows; track n) {
+            <div class="skeleton-row" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+          }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Stok bilgisini görüntüleme izniniz bulunmuyor.
+        } @else {
+          <span><strong>Stok durumu yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="load()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card state-card">
+        <p class="state-title">
+          @if (hasFilters()) { Bu filtrelerle eşleşen varyant yok } @else { Henüz stok kaydı yok }
+        </p>
+        @if (hasFilters()) {
+          <button type="button" class="btn" (click)="resetFilters()">Filtreleri temizle</button>
+        }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card">
+        <div class="table-wrap">
+          @if (view() === 'summary') {
+            <table class="grid stock-grid cards">
+              <caption class="sr-only">Stok durumu, {{ sortLabel() }} sıralı</caption>
+              <thead>
+                <tr>
+                  <th scope="col" [attr.aria-sort]="ariaSort('productFamilyName')"><button type="button" class="th-sort" (click)="onSortColumn('productFamilyName')">Ürün</button></th>
+                  <th scope="col" class="num" [attr.aria-sort]="ariaSort('variantId')"><button type="button" class="th-sort" (click)="onSortColumn('variantId')">Varyant No</button></th>
+                  <th scope="col">Birim</th>
+                  <th scope="col" class="num" [attr.aria-sort]="ariaSort('shelfOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('shelfOnHand')"><span class="loc loc-s">Raf</span></button></th>
+                  <th scope="col" class="num" [attr.aria-sort]="ariaSort('warehouseOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('warehouseOnHand')"><span class="loc loc-w">Depo</span></button></th>
+                  <th scope="col" class="num hide-sm">Yolda</th>
+                  <th scope="col" class="num" [attr.aria-sort]="ariaSort('totalOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('totalOnHand')">Toplam</button></th>
+                  <th scope="col">Raf / depo dağılımı</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of rows(); track r.item.variantId) {
+                  <tr class="row-link" [class.row-empty]="isZero(r.item.stock.total)" (click)="onRowClick($event, r.item.variantId)">
+                    <td class="c-full">
+                      <a class="product-link" [routerLink]="['/urunler', r.item.variantId]"><span class="p-name">{{ r.item.productFamily.name }}@if (!r.item.isActive) { {{ ' ' }}<span class="badge badge-off">Pasif</span> }</span>{{ ' ' }}<span class="p-sku">{{ r.item.sku }}</span></a>
+                    </td>
+                    <td class="num cell-muted" data-l="No">{{ r.item.variantId }}</td>
+                    <td class="cell-muted" data-l="Birim">{{ r.item.unit.name }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.shelf.onHand)" data-l="Raf">{{ formatQuantity(r.item.stock.shelf.onHand) }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.warehouse.onHand)" data-l="Depo">{{ formatQuantity(r.item.stock.warehouse.onHand) }}</td>
+                    <td class="num q hide-sm" [class.zero]="isZero(r.item.stock.inTransit.onHand)">{{ formatQuantity(r.item.stock.inTransit.onHand) }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.total)" data-l="Toplam">{{ formatQuantity(r.item.stock.total) }}</td>
+                    <td class="c-full">
+                      <span class="split" role="img" [attr.aria-label]="r.ariaLabel">
+                        @if (r.shelfPct > 0) { <i class="s" [style.flex-basis.%]="r.shelfPct"></i> }
+                        @if (r.warehousePct > 0) { <i class="w" [style.flex-basis.%]="r.warehousePct"></i> }
+                        @if (r.transitPct > 0) { <i class="t" [style.flex-basis.%]="r.transitPct"></i> }
+                      </span>
+                      <span class="split-cap" [class.cap-strong]="r.strong">{{ r.caption }}</span>
+                      @for (p of pairs(r.item); track p.text) { <span class="split-min" [class.warn]="p.warn">@if (p.warn) { <span aria-hidden="true">⚠ </span> }{{ p.text }}</span> }
+                    </td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          } @else {
+            <table class="grid stock-grid">
+              <caption class="sr-only">Stok durumu, ayrıntılı, {{ sortLabel() }} sıralı</caption>
+              <thead>
+                <tr class="grp">
+                  <td colspan="3"></td>
+                  <th scope="colgroup" colspan="3" class="g gs colsep">Raf alanı</th>
+                  <th scope="colgroup" colspan="5" class="g gw colsep">Depo</th>
+                  <th scope="colgroup" class="g gt colsep">Yolda</th>
+                  <td class="colsep"></td>
+                </tr>
+                <tr>
+                  <th scope="col" [attr.aria-sort]="ariaSort('productFamilyName')"><button type="button" class="th-sort" (click)="onSortColumn('productFamilyName')">Ürün</button></th>
+                  <th scope="col" class="num" [attr.aria-sort]="ariaSort('variantId')"><button type="button" class="th-sort" (click)="onSortColumn('variantId')">Varyant No</button></th>
+                  <th scope="col">Birim</th>
+                  <th scope="col" class="num colsep" [attr.aria-sort]="ariaSort('shelfOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('shelfOnHand')">Mevcut</button></th>
+                  <th scope="col" class="num">Kullanılabilir</th>
+                  <th scope="col" class="num">Minimum</th>
+                  <th scope="col" class="num colsep" [attr.aria-sort]="ariaSort('warehouseOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('warehouseOnHand')">Mevcut</button></th>
+                  <th scope="col" class="num">Rezerve</th>
+                  <th scope="col" class="num">Kullanılabilir</th>
+                  <th scope="col" class="num">Minimum</th>
+                  <th scope="col" class="num" title="Eldeki - rezerve - taahhüt + gelen (sunucu hesabı)">Hesaplanan</th>
+                  <th scope="col" class="num colsep">Miktar</th>
+                  <th scope="col" class="num colsep" [attr.aria-sort]="ariaSort('totalOnHand')"><button type="button" class="th-sort" (click)="onSortColumn('totalOnHand')">Toplam</button></th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (r of rows(); track r.item.variantId) {
+                  <tr class="row-link" (click)="onRowClick($event, r.item.variantId)">
+                    <td>
+                      <a class="product-link" [routerLink]="['/urunler', r.item.variantId]"><span class="p-name">{{ r.item.productFamily.name }}@if (!r.item.isActive) { {{ ' ' }}<span class="badge badge-off">Pasif</span> }</span>{{ ' ' }}<span class="p-sku">{{ r.item.sku }}</span></a>
+                    </td>
+                    <td class="num cell-muted">{{ r.item.variantId }}</td>
+                    <td class="cell-muted">{{ r.item.unit.name }}</td>
+                    <td class="num q colsep" [class.zero]="isZero(r.item.stock.shelf.onHand)">{{ formatQuantity(r.item.stock.shelf.onHand) }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.shelf.available)">{{ formatQuantity(r.item.stock.shelf.available) }}</td>
+                    <td class="num q">{{ min(r.item.shelfMinimum) }}</td>
+                    <td class="num q colsep" [class.zero]="isZero(r.item.stock.warehouse.onHand)">{{ formatQuantity(r.item.stock.warehouse.onHand) }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.warehouse.reserved)">{{ formatQuantity(r.item.stock.warehouse.reserved) }}</td>
+                    <td class="num q" [class.zero]="isZero(r.item.stock.warehouse.available)">{{ formatQuantity(r.item.stock.warehouse.available) }}</td>
+                    <td class="num q">{{ min(r.item.warehouseMinimum) }}</td>
+                    <td class="num q">{{ formatQuantity(r.item.warehouseProjected) }}</td>
+                    <td class="num q colsep" [class.zero]="isZero(r.item.stock.inTransit.onHand)">{{ formatQuantity(r.item.stock.inTransit.onHand) }}</td>
+                    <td class="num q colsep" [class.zero]="isZero(r.item.stock.total)">{{ formatQuantity(r.item.stock.total) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          }
+        </div>
+        <nav class="pager" aria-label="Sayfalama">
+          <span class="muted pager-count" role="status">{{ rangeText() }}</span>
+          <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+          <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+          <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+        </nav>
+      </div>
+    }
+  }
+</main>

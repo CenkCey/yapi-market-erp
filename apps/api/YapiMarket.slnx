@@ -1,0 +1,17 @@
+<Solution>
+  <Folder Name="/src/">
+    <Project Path="src/YapiMarket.Api/YapiMarket.Api.csproj" />
+    <Project Path="src/YapiMarket.Application/YapiMarket.Application.csproj" />
+    <Project Path="src/YapiMarket.Domain/YapiMarket.Domain.csproj" />
+    <Project Path="src/YapiMarket.Infrastructure/YapiMarket.Infrastructure.csproj" />
+    <Project Path="src/YapiMarket.Platform.Api/YapiMarket.Platform.Api.csproj" />
+    <Project Path="src/YapiMarket.Platform.Infrastructure/YapiMarket.Platform.Infrastructure.csproj" />
+  </Folder>
+  <Folder Name="/tests/">
+    <Project Path="tests/YapiMarket.Infrastructure.Tests/YapiMarket.Infrastructure.Tests.csproj" />
+    <Project Path="tests/YapiMarket.IntegrationTests/YapiMarket.IntegrationTests.csproj" />
+    <Project Path="tests/YapiMarket.Platform.Tests/YapiMarket.Platform.Tests.csproj" />
+    <Project Path="tests/YapiMarket.TestSupport/YapiMarket.TestSupport.csproj" />
+    <Project Path="tests/YapiMarket.UnitTests/YapiMarket.UnitTests.csproj" />
+  </Folder>
+</Solution>

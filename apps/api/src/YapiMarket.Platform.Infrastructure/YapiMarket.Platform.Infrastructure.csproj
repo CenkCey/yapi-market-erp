@@ -1,0 +1,15 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <!-- ADR-057 P3: vendor support host data access. References ONLY Domain: it must never see a company business store. No migrations (schema belongs to YapiMarket.Infrastructure, AddSupportSchema). -->
+  <ItemGroup>
+    <FrameworkReference Include="Microsoft.AspNetCore.App" />
+  </ItemGroup>
+  <ItemGroup>
+    <ProjectReference Include="..\YapiMarket.Domain\YapiMarket.Domain.csproj" />
+  </ItemGroup>
+  <ItemGroup>
+    <PackageReference Include="Microsoft.EntityFrameworkCore.SqlServer" />
+  </ItemGroup>
+  <ItemGroup>
+    <InternalsVisibleTo Include="YapiMarket.Platform.Tests" />
+  </ItemGroup>
+</Project>

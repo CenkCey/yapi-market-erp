@@ -1,0 +1,180 @@
+<main id="main">
+  <a class="back-link" routerLink="/kategoriler"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Kategoriler</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card card-detail" role="status" aria-busy="true" aria-label="Kategori yükleniyor">
+        <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        <span><strong>Yüklenemedi.</strong> {{ loadFailure()?.kind === 'notFound' ? 'Kategori bulunamadı.' : loadFailure()?.message }}</span>
+        <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button>
+      </div>
+    }
+    @default {
+      <header class="page-head page-head-detail">
+        <h1>{{ category()?.name }}</h1>
+        @if (canManage()) { <div class="head-actions"><button type="button" class="btn" (click)="openRename()">Adı düzenle</button></div> }
+        <p class="page-sub">Kategori adı ve bu kategorideki SKU'lar için özellik tanımları.@if (!canManage()) { Salt okunur görünüm. }</p>
+      </header>
+
+      @if (nameSaved()) { <div class="alert alert-ok card-detail" role="status">Kategori adı kaydedildi.</div> }
+
+      <section class="glass-card card-detail table-card fit" aria-labelledby="attr-h">
+        <div class="card-head">
+          <h2 id="attr-h">Özellik tanımları <span class="badge-count">{{ (category()?.attributes ?? []).length }}</span></h2>
+          @if (canManage() && (category()?.attributes ?? []).length > 0) { <button type="button" class="btn" (click)="openNew()">Özellik ekle</button> }
+        </div>
+        @if ((category()?.attributes ?? []).length === 0) {
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M4 7h16M4 12h16M4 17h10" /></svg></span>
+            <p class="empty-title">Bu kategoride özellik tanımı yok</p>
+            <p>Özellikler, bu kategorideki SKU'larda doldurulacak alanları (renk, boyut gibi) belirler.</p>
+            @if (canManage()) { <button type="button" class="btn btn-primary" (click)="openNew()">Özellik ekle</button> }
+          </div>
+        } @else {
+          <div class="table-wrap">
+            <table class="grid cards">
+              <caption class="sr-only">Özellik tanımları</caption>
+              <thead><tr><th scope="col">Anahtar</th><th scope="col">Ad</th><th scope="col">Tür</th><th scope="col">Zorunlu</th><th scope="col" class="num">Seçenek</th>@if (canManage()) { <th scope="col" class="act"><span class="sr-only">İşlem</span></th> }</tr></thead>
+              <tbody>
+                @for (a of category()?.attributes; track a.attributeDefinitionId) {
+                  <tr>
+                    <td class="c-full"><span class="code">{{ a.key }}</span></td>
+                    <td data-l="Ad">{{ a.name }}</td>
+                    <td data-l="Tür">{{ typeLabels[a.type] }}</td>
+                    <td data-l="Zorunlu">@if (a.isRequired) { <span class="badge badge-ok">Zorunlu</span> } @else { <span class="cell-muted">–</span> }</td>
+                    <td class="num" data-l="Seçenek">{{ a.type === 'OPTION' ? a.options.length : '–' }}</td>
+                    @if (canManage()) { <td class="act"><button type="button" class="btn btn-sm" [attr.aria-label]="a.name + ' özelliğini düzenle'" (click)="openEdit(a)">Düzenle</button></td> }
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+        }
+      </section>
+
+      @if (canManage() && renameOpen()) {
+        <div class="modal-scrim">
+          <form class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="cd-title" appModal [busy]="busy()" (dismissed)="closeRename()"
+            (submit)="rename($event)" novalidate [attr.aria-busy]="busy()">
+            <div class="modal-head">
+              <h2 id="cd-title">Kategori adını düzenle</h2>
+              <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy()" (click)="closeRename()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            @if (nameFailure(); as f) {
+              <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>
+                @if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }
+              </div>
+            }
+            <div class="field">
+              <label for="cd-name">Kategori adı</label>
+              <input id="cd-name" type="text" maxlength="100" data-autofocus [value]="name()" (input)="name.set($any($event.target).value)"
+                [attr.aria-invalid]="nameError() ? 'true' : null" [attr.aria-describedby]="nameError() ? 'cd-name-err' : null" />
+              @if (nameError(); as e) { <span class="field-error" id="cd-name-err">{{ e }}</span> }
+            </div>
+            <div class="modal-acts">
+              <button type="button" class="btn" [disabled]="busy()" (click)="closeRename()">Vazgeç</button>
+              <button type="submit" class="btn btn-primary" [class.is-busy]="busy()" [disabled]="busy()">Adı kaydet</button>
+            </div>
+          </form>
+        </div>
+      }
+
+      @if (canManage() && editing() !== null) {
+        <div class="modal-scrim">
+          <div class="modal" role="dialog" aria-modal="true" aria-labelledby="at-title" appModal [busy]="busy()" (dismissed)="closeEditor()">
+            <div class="modal-head">
+              <h2 id="at-title">{{ editing() === 'new' ? 'Yeni özellik' : 'Özelliği düzenle' }}</h2>
+              <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy()" (click)="closeEditor()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+            </div>
+            @if (failure(); as f) {
+              <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>
+                @if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }
+              </div>
+            }
+            @if (saved(); as s) { <div class="alert alert-ok" role="status">{{ s }}</div> }
+
+            <form id="at-form" (submit)="saveAttribute($event)" novalidate [attr.aria-busy]="busy()">
+              <div class="field">
+                <label for="at-key">Anahtar</label>
+                <input id="at-key" type="text" maxlength="50" [attr.data-autofocus]="editing() === 'new' ? '' : null" [value]="aKey()" [disabled]="editing() !== 'new'" (input)="aKey.set($any($event.target).value)"
+                  [attr.aria-invalid]="err('key') ? 'true' : null" [attr.aria-describedby]="err('key') ? 'at-key-err' : 'at-key-hint'" />
+                <span class="helper" id="at-key-hint">Küçük harfle başlar; küçük harf, rakam, alt çizgi. Sonradan değiştirilemez.</span>
+                @if (err('key'); as e) { <span class="field-error" id="at-key-err">{{ e }}</span> }
+              </div>
+              <div class="field">
+                <label for="at-name">Ad</label>
+                <input id="at-name" type="text" maxlength="100" [attr.data-autofocus]="editing() === 'new' ? null : ''" [value]="aName()" (input)="aName.set($any($event.target).value)"
+                  [attr.aria-invalid]="err('name') ? 'true' : null" [attr.aria-describedby]="err('name') ? 'at-name-err' : null" />
+                @if (err('name'); as e) { <span class="field-error" id="at-name-err">{{ e }}</span> }
+              </div>
+              <div class="field">
+                <label for="at-type">Tür</label>
+                <select id="at-type" (change)="aType.set($any($event.target).value)" [attr.aria-invalid]="err('type') ? 'true' : null">
+                  @for (t of types; track t) { <option [value]="t" [selected]="aType() === t">{{ typeLabels[t] }}</option> }
+                </select>
+                @if (err('type'); as e) { <span class="field-error">{{ e }}</span> }
+              </div>
+              <label class="check"><input type="checkbox" [checked]="aRequired()" (change)="aRequired.set($any($event.target).checked)" /> Zorunlu</label>
+            </form>
+
+            @if (savedType() === 'OPTION') {
+              <section class="opt-section" aria-labelledby="opt-h">
+                <h3 id="opt-h">Seçenekler</h3>
+                <p class="helper">Sıra, gösterim sırasıdır. Kullanılmış bir seçenek silinmez; pasif yapılır. Liste bütün olarak kaydedilir.</p>
+                @if (optionFailure(); as f) {
+                  <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>
+                    @if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }
+                  </div>
+                }
+                @if (options().length === 0) { <p class="helper">Seçenek yok.</p> }
+                <ol class="option-list">
+                  @for (o of options(); track $index; let i = $index) {
+                    <li>
+                      <label class="sr-only" [attr.for]="'opt-' + i">Seçenek {{ i + 1 }}</label>
+                      <input [id]="'opt-' + i" type="text" maxlength="100" [value]="o.value" (input)="setOptionValue(i, $any($event.target).value)"
+                        [attr.aria-invalid]="optionErr(i) ? 'true' : null" [attr.aria-describedby]="optionErr(i) ? 'opt-err-' + i : null" />
+                      <button type="button" class="btn btn-sm btn-icon-sq" (click)="moveOption(i, -1)" [disabled]="i === 0" [attr.aria-label]="'Seçenek ' + (i + 1) + ' yukarı'">↑</button>
+                      <button type="button" class="btn btn-sm btn-icon-sq" (click)="moveOption(i, 1)" [disabled]="i === options().length - 1" [attr.aria-label]="'Seçenek ' + (i + 1) + ' aşağı'">↓</button>
+                      @if (o.optionId === null) {
+                        <button type="button" class="btn btn-sm" (click)="removeNewOption(i)">Kaldır</button>
+                      } @else {
+                        <button type="button" class="btn btn-sm" (click)="toggleOption(i)" [attr.aria-pressed]="!o.isActive">{{ o.isActive ? 'Pasifleştir' : 'Etkinleştir' }}</button>
+                      }
+                      @if (optionErr(i); as e) { <span class="field-error" [id]="'opt-err-' + i">{{ e }}</span> }
+                    </li>
+                  }
+                </ol>
+                <div class="opt-acts">
+                  <button type="button" class="btn btn-sm" (click)="addOption()">Seçenek ekle</button>
+                  <button type="button" class="btn btn-sm btn-primary" [class.is-busy]="busy()" [disabled]="busy() || !optionsDirty()" (click)="saveOptions()">Seçenekleri kaydet</button>
+                </div>
+              </section>
+            }
+
+            <div class="modal-acts">
+              <button type="button" class="btn" (click)="closeEditor()">Vazgeç</button>
+              <button type="submit" form="at-form" class="btn btn-primary" [class.is-busy]="busy()" [disabled]="busy()">Özelliği kaydet</button>
+            </div>
+          </div>
+        </div>
+      }
+
+      @if (discardOpen()) {
+        <div class="modal-scrim">
+          <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="dc-title" appModal (dismissed)="discardOpen.set(false)">
+            <div class="modal-head"><h2 id="dc-title">Değişiklikler atılsın mı?</h2></div>
+            <p>Kaydedilmemiş değişiklikler var.</p>
+            <div class="modal-acts">
+              <button type="button" class="btn" data-autofocus (click)="discardOpen.set(false)">Düzenlemeye dön</button>
+              <button type="button" class="btn btn-danger" (click)="discardEditor()">Değişiklikleri at</button>
+            </div>
+          </div>
+        </div>
+      }
+    }
+  }
+</main>

@@ -1,0 +1,57 @@
+<header class="hdr">
+  <h1>Ürün No<span class="sub">Varyant numarasıyla ara</span></h1>
+  @if (!hasHome()) {
+    <!-- Without Stock.Read there is no Home (and no user button), so the logout and theme menu stays here. -->
+    <button type="button" class="hact menu-btn" aria-label="Hesap menüsü: görünüm, çıkış" [attr.aria-expanded]="menuOpen()" aria-controls="lookup-menu"
+            (click)="menuOpen.set(!menuOpen())">Hesap</button>
+    @if (menuOpen()) {
+      <div class="menu" id="lookup-menu" role="group" aria-label="Hesap menüsü">
+        <p class="b">{{ session.currentUser()?.displayName }}</p>
+        <app-theme-picker />
+        @if (canSupport()) {
+          <a class="btn2" routerLink="/destek" (click)="menuOpen.set(false)"><svg icon="info"></svg>Destek</a>
+      }
+        <a class="btn2" routerLink="/sifre" (click)="menuOpen.set(false)">Şifre değiştir</a>
+        <button type="button" class="btn2 danger logout" (click)="logout()">Çıkış yap</button>
+        <button type="button" class="btn2" (click)="menuOpen.set(false)">Kapat</button>
+      </div>
+    }
+  }
+</header>
+
+<ion-content>
+  <main class="screen">
+    @if (recent.recent().length > 0) {
+      <section class="recent" aria-label="Son sorgulananlar">
+        <div class="sec"><h2>Son sorgular</h2><button type="button" class="txtbtn s clear" (click)="recent.clear()">Temizle</button></div>
+        <div class="chips">
+          @for (id of recent.recent(); track id) {
+            <button type="button" class="chip mono" (click)="open(id)">{{ id }}</button>
+          }
+        </div>
+      </section>
+    } @else {
+      <p class="muted">Ürün etiketindeki Varyant No'yu tuş takımıyla girin.</p>
+    }
+  </main>
+</ion-content>
+
+<form class="foot" (ngSubmit)="search()" autocomplete="off" novalidate>
+  <div class="ro" [class.err]="inputError()">
+    <div class="ro-top">
+      <label for="variantId">Varyant No</label>
+      @if (inputError()) { <span class="st2 err"><svg icon="x"></svg>Geçersiz</span> }
+    </div>
+    <div class="ro-val">
+      <input #variantInput class="ro-in" id="variantId" name="variantId" type="text" inputmode="none" autocomplete="off" enterkeyhint="search"
+             placeholder="—" maxlength="10" [(ngModel)]="text" (ngModelChange)="clearError()"
+             aria-describedby="variantHelp" [attr.aria-invalid]="inputError() ? 'true' : null" />
+    </div>
+    @if (inputError(); as message) {
+      <p class="msg" role="alert"><svg icon="warn"></svg><span>{{ message }}</span></p>
+    } @else {
+      <p id="variantHelp" class="sr">Yalnızca sayısal Varyant No girilir.</p>
+    }
+  </div>
+  <app-keypad [value]="text()" [maxLength]="10" (valueChange)="text.set($event); clearError()" actionLabel="Sorgula" (action)="search()" />
+</form>

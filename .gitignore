@@ -1,0 +1,141 @@
+# Yapı Market ERP — root ignore rules
+# Native project rules for apps/mobile/ios and apps/mobile/android are listed here too, so they
+# hold even before `npx cap add` creates the platform-level .gitignore files.
+
+# ---------------------------------------------------------------- Secrets & credentials
+.env
+.env.*
+!.env.example
+**/appsettings.*.local.json
+**/appsettings.Development.local.json
+secrets.json
+**/secrets/
+# Certificates, private keys, signing material (dev CA from ADR-009 included)
+*.pfx
+*.p12
+*.pem
+*.key
+*.crt
+*.cer
+*.der
+*.csr
+*.keystore
+*.jks
+*.mobileprovision
+*.provisionprofile
+*.p8
+GoogleService-Info.plist
+google-services.json
+
+# ---------------------------------------------------------------- .NET / Visual Studio / Rider
+[Bb]in/
+[Oo]bj/
+# (no generic Debug/ Release/ patterns: they would hide Android src/debug source sets)
+[Pp]ublish/
+artifacts/
+.vs/
+*.user
+*.suo
+*.userosscache
+*.sln.docstates
+*.rsuser
+*.DotSettings.user
+TestResults/
+*.trx
+*.coverage
+*.coveragexml
+coverage*.json
+coverage*.xml
+*.nupkg
+*.snupkg
+
+# ---------------------------------------------------------------- SQL Server local files
+*.mdf
+*.ldf
+*.ndf
+*.bak
+*.bacpac
+
+# ---------------------------------------------------------------- Node / Angular / Ionic
+node_modules/
+dist/
+out-tsc/
+.angular/
+coverage/
+.nx/
+.cache/
+.npm/
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+pnpm-debug.log*
+# Playwright
+playwright-report/
+test-results/
+blob-report/
+playwright/.cache/
+# Ionic/Capacitor web build output (webDir) and Cordova leftovers
+apps/mobile/www/
+apps/mobile/.sourcemaps/
+apps/mobile/platforms/
+apps/mobile/plugins/
+
+# ---------------------------------------------------------------- iOS (apps/mobile/ios)
+apps/mobile/ios/App/build/
+apps/mobile/ios/App/output/
+apps/mobile/ios/App/Pods/
+apps/mobile/ios/App/App/public/
+apps/mobile/ios/App/App/capacitor.config.json
+apps/mobile/ios/App/App/config.xml
+apps/mobile/ios/capacitor-cordova-ios-plugins/
+apps/mobile/ios/**/.build/
+DerivedData/
+xcuserdata/
+*.xcuserstate
+*.xcscmblueprint
+*.ipa
+*.dSYM.zip
+*.dSYM/
+
+# ---------------------------------------------------------------- Android (apps/mobile/android)
+apps/mobile/android/.gradle/
+apps/mobile/android/build/
+apps/mobile/android/app/build/
+apps/mobile/android/app/release/
+apps/mobile/android/capacitor-cordova-android-plugins/
+apps/mobile/android/app/src/main/assets/public/
+apps/mobile/android/app/src/main/assets/capacitor.config.json
+apps/mobile/android/app/src/main/assets/capacitor.plugins.json
+apps/mobile/android/app/src/main/res/xml/config.xml
+local.properties
+.cxx/
+.externalNativeBuild/
+captures/
+*.iml
+*.apk
+*.aab
+*.hprof
+
+# ---------------------------------------------------------------- Editors / IDEs
+.idea/
+.vscode/*
+!.vscode/extensions.json
+*.swp
+*~
+
+# ---------------------------------------------------------------- OS
+.DS_Store
+.AppleDouble
+._*
+Thumbs.db
+ehthumbs.db
+desktop.ini
+$RECYCLE.BIN/
+
+# ---------------------------------------------------------------- Logs & temp
+*.log
+logs/
+tmp/
+*.tmp
+
+

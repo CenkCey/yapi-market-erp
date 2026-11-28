@@ -1,0 +1,145 @@
+<main id="main" class="proc-page" [class.has-detail]="detailOpen()">
+  <div class="proc-list-col">
+    <header class="page-head">
+      <h1>Satın alma talepleri</h1>
+      <p class="page-sub">Stok eşiğin altına inince sistemin açtığı talepler. Miktarı ve tedarikçiyi düzenleyin, gerekirse reddedin.</p>
+    </header>
+
+    @if (flash(); as f) { <div class="alert alert-info" role="status">{{ f }}</div> }
+    @if (invalidParam()) { <div class="alert alert-info" role="status">Geçersiz filtre kaldırıldı.</div> }
+
+    @if (state() !== 'error') {
+      <div class="filters proc-tools">
+        <div class="seg-control" role="radiogroup" aria-label="Durum" (keydown)="onLaneKey($event)">
+          @for (l of lanes; track l[0]) {
+            <button type="button" role="radio" [attr.aria-checked]="lane() === l[0]" [tabindex]="lane() === l[0] ? 0 : -1" (click)="setLane(l[0])">{{ l[1] }}@if (lane() === l[0] && state() === 'ready') { <span class="badge-count">{{ totalCount() }}</span> }</button>
+          }
+        </div>
+        <div class="filter-pill">
+          <label for="proc-search">Ara</label>
+          <input id="proc-search" type="search" placeholder="Ürün, SKU veya tedarikçi" autocomplete="off" [value]="query()" (input)="query.set($any($event.target).value)" />
+        </div>
+        <div class="filter-pill">
+          <label for="proc-sort">Sırala</label>
+          <select id="proc-sort" (change)="setSort($any($event.target).value)">
+            @for (o of sortLabels; track o[0]) { <option [value]="o[0]" [selected]="sort() === o[0]">{{ o[1] }}</option> }
+          </select>
+        </div>
+        <button type="button" class="btn btn-sm" [attr.aria-pressed]="onlyNoSupplier()" [class.btn-primary]="onlyNoSupplier()" (click)="onlyNoSupplier.set(!onlyNoSupplier())">@if (onlyNoSupplier()) { ✓ }Tedarikçisiz</button>
+        @if (variantId() !== null) { <button type="button" class="btn btn-sm" (click)="nav({ urun: null, sayfa: null })" aria-label="Ürün filtresini kaldır">Ürün #{{ variantId() }} ✕</button> }
+        <button type="button" class="btn btn-text btn-sm" aria-label="Listeyi yenile" (click)="load(false)">Yenile</button>
+        <span class="muted" role="status" aria-live="polite">{{ state() === 'ready' ? totalCount() + ' talep' + (filtering() ? ', ' + rows().length + ' gösteriliyor' : '') : '' }}</span>
+      </div>
+      @if (query().trim() !== '') { <p class="muted proc-note">Arama yalnızca bu sayfadaki {{ items().length }} kayıtta yapılır.</p> }
+    }
+
+    @switch (state()) {
+      @case ('loading') {
+        <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Talepler yükleniyor">
+          <div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+        </div>
+      }
+      @case ('error') {
+        <div class="alert alert-error" role="alert">
+          <span>{{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'forbidden') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+        </div>
+      }
+      @default {
+        <div class="glass-card table-card fit">
+          @if (rows().length === 0) {
+            <div class="empty-state">
+              <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M8.5 12.5l2.5 2.5 4.5-5" /></svg></span>
+              @if (filtering()) {
+                <p class="empty-title">Talep bulunamadı</p>
+                <p>Aramayı ya da filtreyi değiştirin.</p>
+                <button type="button" class="btn btn-text" (click)="clearFilters()">Filtreyi temizle</button>
+              } @else if (variantId() !== null) {
+                <p class="empty-title">Bu ürün için talep yok</p>
+              } @else if (lane() === 'bekleyen') {
+                <p class="empty-title">Bekleyen talep yok</p>
+                <p>Stok eşiklerin üzerinde. Yeni bir eşik ihlalinde talep kendiliğinden burada belirir.</p>
+                <button type="button" class="btn btn-text" (click)="setLane('reddedilen')">Reddedilenlere bak</button>
+              } @else if (lane() === 'donusen') { <p class="empty-title">Siparişe dönüşen talep yok</p>
+              } @else if (lane() === 'reddedilen') { <p class="empty-title">Reddedilen talep yok</p>
+              } @else { <p class="empty-title">Henüz talep yok</p> }
+            </div>
+          } @else {
+            <div class="table-wrap">
+              <table class="grid cards proc-grid">
+                <caption class="sr-only">Satın alma talepleri</caption>
+                <thead>
+                  <tr>
+                    @if (showSelect()) {
+                      <th scope="col" class="c-sel"><input type="checkbox" aria-label="Sayfadaki tümünü seç" [checked]="allSelected()" [indeterminate]="someSelected()" [disabled]="selectable().length === 0" (change)="toggleAll($any($event.target).checked)" /></th>
+                    }
+                    <th scope="col">Ürün</th>
+                    <th scope="col">Miktar</th>
+                    <th scope="col">Tedarikçi</th>
+                    <th scope="col" class="c-why">Neden / zaman</th>
+                    @if (mixed()) { <th scope="col">Durum</th> }
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (r of rows(); track r.procurementRequestId) {
+                    <tr>
+                      @if (showSelect()) {
+                        <td class="c-sel" data-l="Seç">
+                          <input type="checkbox" [attr.aria-label]="r.productFamilyName + ' ' + r.sku + ' seç'" [checked]="selected().has(r.procurementRequestId)" [disabled]="!isSelectable(r) || atLimit(r)"
+                            [attr.aria-describedby]="!isSelectable(r) ? 'proc-sel-hint' : atLimit(r) ? 'proc-max-hint' : null" (change)="toggle(r, $any($event.target).checked)" />
+                        </td>
+                      }
+                      <td data-l="Ürün">
+                        <a class="proc-link" [routerLink]="['/tedarik/talepler', r.procurementRequestId]" queryParamsHandling="preserve" routerLinkActive="active" ariaCurrentWhenActive="page">{{ r.productFamilyName }}</a>
+                        <span class="proc-sub"><span class="chip-code code">{{ r.sku }}</span> <span class="muted">#{{ r.variantId }}</span> @if (!r.isActive) { <span class="badge badge-off">Pasif ürün</span> }</span>
+                      </td>
+                      <td data-l="Miktar">
+                        <span class="proc-qty">{{ fq(r.quantity) }} <span class="muted">{{ r.unit.name }}</span></span>
+                        <span class="delta-pill" [class.is-same]="delta(r.quantity, r.suggestedQuantity).kind === 'same'">{{ delta(r.quantity, r.suggestedQuantity).text }}</span>
+                      </td>
+                      <td data-l="Tedarikçi">
+                        @if (r.supplier; as s) {
+                          {{ s.name }} <span class="chip-code code">{{ s.code }}</span> @if (!s.isActive) { <span class="badge badge-warn">Pasif</span> }
+                        } @else { <span class="badge badge-warn">Tedarikçi seçilmedi</span> }
+                      </td>
+                      <td data-l="Neden / zaman" class="c-why">{{ triggerLabel(r.triggerType) }}<br /><time class="muted" [attr.datetime]="r.createdAt" [title]="when(r.createdAt)">{{ age(r.createdAt) }}</time></td>
+                      @if (mixed()) { <td data-l="Durum"><span class="badge" [class]="statusView(r.status).cls">{{ statusView(r.status).label }}</span></td> }
+                    </tr>
+                  }
+                </tbody>
+              </table>
+              <span id="proc-sel-hint" class="sr-only">Seçilemez: tedarikçi seçilmeli ve tedarikçi ile ürün etkin olmalı</span>
+              <span id="proc-max-hint" class="sr-only">En fazla {{ maxLines }} kalem.</span>
+            </div>
+            @if (totalPages() > 1) {
+              <nav class="pager" aria-label="Sayfalama">
+                <span class="muted pager-count">{{ totalCount() }} kayıt</span>
+                <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+                <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+                <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+              </nav>
+            }
+          }
+        </div>
+      }
+    }
+
+    <section class="sel-bar glass-card" role="region" aria-label="Seçili talepler" [hidden]="selected().size === 0">
+      <span>{{ selected().size }} talep seçildi <span class="muted">· {{ supplierCount() }} tedarikçi</span></span>
+      <button type="button" class="btn btn-text" (click)="toggleAll(false)">Seçimi temizle</button>
+      <button type="button" class="btn btn-primary" [attr.aria-disabled]="convertBlocked()" aria-describedby="proc-convert-help" (click)="convert()">Siparişe dönüştür</button>
+      <span id="proc-convert-help" class="helper" aria-live="polite">
+        @if (supplierCount() > 1) {
+          {{ selected().size }} talep, {{ supplierCount() }} tedarikçi. Bir sipariş tek tedarikçiye verilir.
+          @if (bestSupplier(); as b) { <button type="button" class="btn btn-text btn-sm" (click)="keepSupplier(b[0])">Yalnızca {{ b[1].name }} olanları tut</button> }
+        } @else if (duplicateVariant(); as d) { Aynı üründen iki talep seçili ({{ d.sku }}). Birini çıkarın.
+        } @else if (selected().size >= maxLines) { En fazla {{ maxLines }} kalem. }
+      </span>
+    </section>
+    @if (dialogOpen()) { <app-po-create-dialog [rows]="selectedRows()" (created)="onCreated($event)" (dismissed)="dialogOpen.set(false)" (reload)="onStale()" /> }
+  </div>
+
+  <aside class="proc-detail-col" aria-label="Talep ayrıntısı">
+    <router-outlet (activate)="detailOpen.set(true)" (deactivate)="detailOpen.set(false)" />
+  </aside>
+</main>

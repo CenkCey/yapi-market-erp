@@ -1,0 +1,333 @@
+<main id="main" class="reports-page">
+  <header class="page-head">
+    @if (allowed()) {
+      <div class="head-actions">
+        <button type="button" class="btn btn-ghost" [disabled]="!csv()" [attr.title]="csv() ? null : 'Dışa aktarılacak veri yok.'" aria-label="Bu raporu CSV olarak indir" (click)="exportCsv()">CSV indir</button>
+      </div>
+    }
+    <h1>Raporlar</h1>
+    <p class="page-sub">Satış verisi. Tutarlar mağaza gününe göre hesaplanır.</p>
+  </header>
+
+  @if (!allowed()) {
+    <div class="alert alert-info" role="status">Raporlar için yetkiniz yok.</div>
+  } @else {
+    <nav class="seg-control rp-views" aria-label="Rapor görünümü">
+      @for (v of views; track v.value) {
+        <a [routerLink]="[]" [queryParams]="viewParams(v.value)" [attr.aria-current]="state().view === v.value ? 'page' : null" [class.is-on]="state().view === v.value">{{ v.label }}</a>
+      }
+    </nav>
+
+    <section class="glass-card rp-bar" aria-label="Dönem">
+      <div class="seg-control" role="radiogroup" aria-label="Dönem seçimi">
+        @for (p of presets; track p.id) {
+          <button type="button" role="radio" [attr.aria-checked]="preset() === p.id" [attr.tabindex]="preset() === p.id ? 0 : -1" (keydown)="onRadioKey($event)" (click)="choosePreset(p.id)">{{ p.label }}</button>
+        }
+      </div>
+      <div class="filter-pill" [class.is-set]="!!dateError()">
+        <label for="rp-from">Başlangıç</label>
+        <input id="rp-from" type="date" lang="tr" [value]="fromDraft()" [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? 'rp-err' : 'rp-days'"
+          (input)="onDate('from', $any($event.target).value)" (blur)="commitDates()" />
+      </div>
+      <div class="filter-pill" [class.is-set]="!!dateError()">
+        <label for="rp-to">Bitiş</label>
+        <input id="rp-to" type="date" lang="tr" [value]="toDraft()" [attr.aria-invalid]="dateError() ? 'true' : null" [attr.aria-describedby]="dateError() ? 'rp-err' : 'rp-days'"
+          (input)="onDate('to', $any($event.target).value)" (blur)="commitDates()" />
+      </div>
+      <span id="rp-days" class="muted">{{ days() }} gün</span>
+
+      @if (state().view === 'ozet') {
+        <div class="seg-control" role="radiogroup" aria-label="Gruplama">
+          @for (g of [['day', 'Gün'], ['week', 'Hafta'], ['month', 'Ay']]; track g[0]) {
+            <button type="button" role="radio" [attr.aria-checked]="gran() === g[0]" [attr.tabindex]="gran() === g[0] ? 0 : -1" (keydown)="onRadioKey($event)" (click)="setGranularity($any(g[0]))">{{ g[1] }}</button>
+          }
+        </div>
+      }
+      @if (state().view === 'urunler') {
+        <div class="filter-pill"><label for="rp-sort">Sıralama</label>
+          <select id="rp-sort" (change)="setSort($any($event.target).value)">
+            <option value="adet" [selected]="state().sort === '-quantity'">Adede göre</option>
+            <option value="ciro" [selected]="state().sort === '-revenue'">Ciroya göre</option>
+          </select></div>
+        @if (categories(); as list) {
+          <div class="filter-pill" [class.is-set]="!!state().categoryId"><label for="rp-cat">Kategori</label>
+            <select id="rp-cat" (change)="setCategory($any($event.target).value)">
+              <option value="" [selected]="!state().categoryId">Tümü</option>
+              @for (c of list; track c.id) { <option [value]="c.id" [selected]="state().categoryId === c.id">{{ c.name }}</option> }
+            </select></div>
+        }
+        @if (brands(); as list) {
+          <div class="filter-pill" [class.is-set]="!!state().brandId"><label for="rp-brand">Marka</label>
+            <select id="rp-brand" (change)="setBrand($any($event.target).value)">
+              <option value="" [selected]="!state().brandId">Tümü</option>
+              @for (b of list; track b.id) { <option [value]="b.id" [selected]="state().brandId === b.id">{{ b.name }}</option> }
+            </select></div>
+        }
+        <div class="filter-pill rp-push"><label for="rp-limit">Satır sayısı</label>
+          <select id="rp-limit" (change)="setLimit($any($event.target).value)">
+            @for (l of limits; track l) { <option [value]="l" [selected]="state().limit === l">{{ l }}</option> }
+          </select></div>
+      }
+      @if (state().view === 'raf' && categories(); as list) {
+        <div class="filter-pill" [class.is-set]="!!state().categoryId"><label for="rp-cat-raf">Kategori</label>
+          <select id="rp-cat-raf" (change)="setCategory($any($event.target).value)">
+            <option value="" [selected]="!state().categoryId">Tümü</option>
+            @for (c of list; track c.id) { <option [value]="c.id" [selected]="state().categoryId === c.id">{{ c.name }}</option> }
+          </select></div>
+      }
+      @if (state().view === 'grup') {
+        <div class="seg-control" role="radiogroup" aria-label="Boyut">
+          <button type="button" role="radio" [attr.aria-checked]="state().dimension === 'category'" [attr.tabindex]="state().dimension === 'category' ? 0 : -1" (keydown)="onRadioKey($event)" (click)="setDimension('category')">Kategori</button>
+          <button type="button" role="radio" [attr.aria-checked]="state().dimension === 'brand'" [attr.tabindex]="state().dimension === 'brand' ? 0 : -1" (keydown)="onRadioKey($event)" (click)="setDimension('brand')">Marka</button>
+        </div>
+      }
+      @if (!isDefault()) { <button type="button" class="btn btn-text" (click)="reset()">Sıfırla</button> }
+
+      @if (dateError(); as e) { <p id="rp-err" class="field-error rp-full" role="alert">{{ e }}@if (hasData()) { <span class="muted"> Önceki aralığın sonucu gösteriliyor.</span> }</p> }
+      @else if (futureHint()) { <p class="muted rp-full">Gelecek günler henüz satış içermez.</p> }
+    </section>
+
+    <p class="sr-only" role="status">{{ announce() }}</p>
+
+    @if (failure(); as f) {
+      <div class="alert alert-error" role="alert">
+        <span><strong>Rapor yüklenemedi.</strong> {{ f.message }}</span>
+        @if (f.kind !== 'forbidden' && f.kind !== 'unauthenticated') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+      </div>
+    }
+
+    @if (!hasData() && loading()) {
+      <div class="glass-card skeleton" role="status" aria-busy="true">
+        <span class="sr-only">Rapor yükleniyor.</span>
+        @for (i of skeleton; track i) { <div class="skeleton-row"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }
+      </div>
+    } @else if (hasData()) {
+      <div class="rp-body" [class.is-stale]="loading() || !!dateError()" [attr.aria-busy]="loading()">
+        @switch (state().view) {
+          @case ('ozet') {
+            @if (summary(); as s) {
+              <div class="kpi-grid">
+                <div class="kpi-card"><span class="kpi-label">Ciro</span><span class="kpi-num">{{ money(s.totals.completedTotal) }}</span><span class="kpi-sub">Tamamlanan satışlar</span></div>
+                <div class="kpi-card"><span class="kpi-label">Satış</span><span class="kpi-num">{{ s.totals.completedCount }}</span><span class="kpi-sub">{{ s.totals.completedLineCount }} kalem</span></div>
+                <div class="kpi-card" [class.kpi-warn]="s.totals.cancelRate > 0"><span class="kpi-label">İptal</span><span class="kpi-num">{{ pct(s.totals.cancelRate) }}</span>
+                  <span class="kpi-sub">{{ s.totals.cancelledCount }} satış, {{ money(s.totals.cancelledTotal) }}</span></div>
+              </div>
+              @if (canSeeSales()) { <p class="rp-sales-link"><a class="btn btn-ghost" routerLink="/satis" [queryParams]="{ from: state().range.from, to: state().range.to }">Satışları gör <span aria-hidden="true">→</span></a></p> }
+
+              @if (summaryEmpty()) {
+                <div class="glass-card"><div class="empty-state">
+                  <p class="empty-title">Bu aralıkta tamamlanmış satış yok.</p>
+                  <p>Tarih aralığını genişletmeyi deneyin.</p>
+                  <button type="button" class="btn" (click)="choosePreset('90')">Son 90 gün</button>
+                </div></div>
+              } @else {
+                <section class="glass-card rp-chart" aria-label="Ciro grafiği">
+                  <div class="rp-chart-wrap" #wrap>
+                    <svg [attr.viewBox]="'0 0 ' + chart().w + ' ' + chart().h" class="rp-svg" role="group" aria-label="Dönem başına tamamlanan ciro. Gezinmek için ok tuşları, ayrıntı için aşağıdaki tablo." (keydown)="onKey($event, columns().length)" (mouseleave)="tip.set(null)">
+                      <defs>
+                        <pattern id="rp-hatch" width="6" height="6" patternUnits="userSpaceOnUse" patternTransform="rotate(45)">
+                          <rect width="6" height="6" fill="var(--c-primary)" fill-opacity="0.25" /><rect width="3" height="6" fill="var(--c-primary)" />
+                        </pattern>
+                      </defs>
+                      @for (t of axis(); track t.v) {
+                        <line class="rp-grid" [attr.x1]="chart().left" [attr.x2]="chart().w - 8" [attr.y1]="t.y" [attr.y2]="t.y" />
+                        <text class="rp-axis" [attr.x]="chart().left - 6" [attr.y]="t.y + 4" text-anchor="end">{{ t.label }}</text>
+                      }
+                      @for (c of columns(); track c.i) {
+                        <g class="col" [attr.tabindex]="active() === c.i ? 0 : -1" role="img" [attr.aria-label]="c.aria" (focus)="show(c.i)" (mouseenter)="show(c.i)" (blur)="tip.set(null)">
+                          <rect class="rp-hit" [attr.x]="c.x - 1" [attr.y]="chart().top" [attr.width]="c.w + 2" [attr.height]="chart().base - chart().top + 24" />
+                          <rect class="rp-col" [class.run]="c.running" [attr.x]="c.x" [attr.y]="c.y" [attr.width]="c.w" [attr.height]="c.h" [attr.fill]="c.running ? 'url(#rp-hatch)' : null" />
+                          @if (c.b.cancelledCount > 0) { <path class="rp-cancel" [attr.d]="'M' + (c.x + c.w / 2) + ' ' + (chart().base + 8) + 'l8 8-8 8-8-8z'" /> }
+                          @if (c.showLabel) { <text class="rp-axis" [attr.x]="c.x + c.w / 2" [attr.y]="chart().h - 8" text-anchor="middle">{{ c.label }}</text> }
+                        </g>
+                      }
+                      <line class="rp-base" [attr.x1]="chart().left" [attr.x2]="chart().w - 8" [attr.y1]="chart().base" [attr.y2]="chart().base" />
+                    </svg>
+                    @if (hot(); as c) {
+                      <div class="rp-tip" [class.edge-l]="c.x < 120" [class.edge-r]="c.x + c.w > chart().w - 120" [style.left.px]="c.x + c.w / 2" [style.top.px]="tipTop(c)" role="tooltip">
+                        <strong>{{ bucketRange(c) }}</strong>
+                        <span>Ciro: {{ money(c.b.completedTotal) }}</span>
+                        <span>Satış: {{ c.b.completedCount }}, kalem: {{ c.b.completedLineCount }}</span>
+                        <span>İptal: {{ c.b.cancelledCount }} ({{ money(c.b.cancelledTotal) }})</span>
+                      </div>
+                    }
+                  </div>
+                  <ul class="rp-legend">
+                    <li><span class="sw sw-col"></span>Tamamlanan ciro</li>
+                    @if (hasCancelled()) { <li><span class="sw sw-cancel"></span>İptal edilen satış</li> }
+                    @if (hasRunning()) { <li><span class="sw sw-run"></span>Devam eden dönem</li> }
+                  </ul>
+                </section>
+              }
+
+              <section class="glass-card table-card fit">
+                <button type="button" class="btn btn-ghost rp-toggle" [attr.aria-expanded]="tableOpen()" aria-controls="rp-table" (click)="tableOverride.set(!tableOpen())"><span aria-hidden="true">{{ tableOpen() ? '▾' : '▸' }}</span> {{ tableOpen() ? 'Tabloyu gizle' : 'Tabloyu göster' }}</button>
+                @if (tableOpen()) {
+                  <div class="table-wrap" id="rp-table">
+                    <table class="grid cards rp-grid-table">
+                      <caption class="sr-only">Dönem bazında satış özeti</caption>
+                      <thead><tr><th scope="col">Dönem</th><th scope="col" class="num">Ciro</th><th scope="col" class="num">Satış</th><th scope="col" class="num">Kalem</th><th scope="col" class="num">İptal adedi</th><th scope="col" class="num">İptal tutarı</th></tr></thead>
+                      <tbody>
+                        @for (c of columns(); track c.i) {
+                          <tr>
+                            <th scope="row" data-l="Dönem">{{ bucketRange(c) }}@if (c.running) { <span class="badge"> Devam ediyor</span> }</th>
+                            <td class="num" [class.cell-muted]="c.b.completedCount === 0" data-l="Ciro">{{ c.b.completedCount === 0 ? '—' : money(c.b.completedTotal) }}</td>
+                            <td class="num" [class.cell-muted]="c.b.completedCount === 0" data-l="Satış">{{ c.b.completedCount === 0 ? '—' : c.b.completedCount }}</td>
+                            <td class="num" [class.cell-muted]="c.b.completedCount === 0" data-l="Kalem">{{ c.b.completedCount === 0 ? '—' : c.b.completedLineCount }}</td>
+                            <td class="num" [class.cell-muted]="c.b.cancelledCount === 0" data-l="İptal adedi">{{ c.b.cancelledCount === 0 ? '—' : c.b.cancelledCount }}</td>
+                            <td class="num" [class.cell-muted]="c.b.cancelledCount === 0" data-l="İptal tutarı">{{ c.b.cancelledCount === 0 ? '—' : money(c.b.cancelledTotal) }}</td>
+                          </tr>
+                        }
+                      </tbody>
+                      <tfoot><tr>
+                        <th scope="row" data-l="Dönem">Toplam</th><td class="num" data-l="Ciro">{{ money(s.totals.completedTotal) }}</td><td class="num" data-l="Satış">{{ s.totals.completedCount }}</td>
+                        <td class="num" data-l="Kalem">{{ s.totals.completedLineCount }}</td><td class="num" data-l="İptal adedi">{{ s.totals.cancelledCount }}</td><td class="num" data-l="İptal tutarı">{{ money(s.totals.cancelledTotal) }}</td>
+                      </tr></tfoot>
+                    </table>
+                  </div>
+                }
+              </section>
+              <p class="muted">İptal edilen satışlar oluşturuldukları günde ayrı sayılır; geçmiş bir günün cirosu sonradan iptalle düşebilir.
+                @if (edgeNote()) { İlk dönem seçilen aralıktan önce başlayabilir; yalnızca aralıktaki satışlar sayılır. }</p>
+            }
+          }
+
+          @case ('urunler') {
+            @if (top(); as t) {
+              @if (t.items.length === 0) {
+                <div class="glass-card"><div class="empty-state"><p class="empty-title">Bu aralıkta tamamlanmış satış yok.</p><p>Tarih aralığını genişletmeyi deneyin.</p>
+                  <button type="button" class="btn" (click)="choosePreset('90')">Son 90 gün</button></div></div>
+              } @else {
+                <p class="muted">İlk {{ t.items.length }} ürün, {{ t.sort === '-revenue' ? 'ciroya' : 'adede' }} göre.
+                  @if (t.items.length === state().limit && state().limit < 100) { Daha fazlası için satır sayısını artırın (en çok 100). }</p>
+                <div class="glass-card table-card fit"><div class="table-wrap">
+                  <table class="grid cards rp-grid-table">
+                    <caption class="sr-only">En çok satan ürünler</caption>
+                    <thead><tr>
+                      <th scope="col">#</th><th scope="col">Ürün</th>
+                      <th scope="col" class="num" [attr.aria-sort]="t.sort === '-quantity' ? 'descending' : null">Adet{{ t.sort === '-quantity' ? ' ↓' : '' }}</th>
+                      <th scope="col" class="num" [attr.aria-sort]="t.sort === '-revenue' ? 'descending' : null">Ciro{{ t.sort === '-revenue' ? ' ↓' : '' }}</th>
+                      <th scope="col" class="num">Satış sayısı</th>
+                    </tr></thead>
+                    <tbody>
+                      @for (i of t.items; track i.variantId; let n = $index) {
+                        <tr>
+                          <td data-l="#">{{ n + 1 }}</td>
+                          <td data-l="Ürün"><a class="row-title" [routerLink]="['/urunler', i.variantId]">{{ i.productFamilyName }}</a>
+                            <span class="chip-code">{{ i.sku }}</span> <span class="muted">#{{ i.variantId }}</span>@if (!i.isActive) { <span class="badge"> Pasif</span> }</td>
+                          <td class="num" data-l="Adet">{{ qty(i.quantity) }} {{ i.unit.name }}</td>
+                          <td class="num rp-bar-cell" data-l="Ciro"><span class="rp-databar" aria-hidden="true" [style.width.%]="topMax() > 0 ? (Number(i.revenue) / topMax()) * 100 : 0"></span><span class="rp-databar-text">{{ money(i.revenue) }}</span></td>
+                          <td class="num" data-l="Satış sayısı">{{ i.saleCount }}</td>
+                        </tr>
+                      }
+                    </tbody>
+                    <tfoot><tr><th scope="row" colspan="3">Listelenen ürünlerin cirosu</th><td class="num" data-l="Ciro">{{ money(topSum()) }}</td><td></td></tr></tfoot>
+                  </table>
+                </div></div>
+              }
+            }
+          }
+
+          @case ('raf') {
+            @if (cover(); as c) {
+              <p class="muted">Seçilen dönemdeki ({{ c.elapsedDays }} gün) ortalama satışa göre raf stoğunun kaç gün yeteceği.
+                @if (c.elapsedDays > 0 && c.elapsedDays < days()) { Aralık bugünü aşıyor; hesap bugüne kadarki {{ c.elapsedDays }} günle yapıldı. }</p>
+              <p class="muted rp-legend-note">«Minimum altında»: raf stoğu minimuma eşit veya düşük. «Yeterlilik»: satış hızına göre kaç gün yeteceği; çubuk logaritmik ölçeklidir (90 gün ve üstü dolu), çizgi minimum stoğun denk geldiği günü gösterir.</p>
+              @if (c.elapsedDays === 0) {
+                <div class="glass-card"><div class="empty-state"><p class="empty-title">Seçilen aralık henüz başlamadı.</p><p>Hesaplama için bugün veya öncesini içeren bir aralık seçin.</p></div></div>
+              } @else if (c.totalCount === 0) {
+                <div class="glass-card"><div class="empty-state"><p class="empty-title">Aktif ürün bulunamadı.</p></div></div>
+              } @else {
+                <div class="glass-card table-card fit"><div class="table-wrap">
+                  <table class="grid cards rp-grid-table">
+                    <caption class="sr-only">Raf yeterliliği</caption>
+                    <thead><tr>
+                      <th scope="col" [attr.aria-sort]="ariaSort('sku')"><button type="button" class="th-btn" (click)="sortCover('sku')">Ürün</button></th>
+                      <th scope="col" class="num">Raf stoğu</th>
+                      <th scope="col" class="num hide-md">Min.</th>
+                      <th scope="col" class="num" [attr.aria-sort]="ariaSort('soldQuantity')"><button type="button" class="th-btn" (click)="sortCover('soldQuantity')">Satılan</button></th>
+                      <th scope="col" class="num hide-md">Günlük ort.</th>
+                      <th scope="col" [attr.aria-sort]="ariaSort('daysOfCover')"><button type="button" class="th-btn" (click)="sortCover('daysOfCover')">Yeterlilik (gün)</button></th>
+                    </tr></thead>
+                    <tbody>
+                      @for (i of c.items; track i.variantId) {
+                        <tr>
+                          <td data-l="Ürün"><a class="row-title" [routerLink]="['/urunler', i.variantId]">{{ i.productFamilyName }}</a>
+                            <span class="chip-code">{{ i.sku }}</span> <span class="muted">#{{ i.variantId }}</span></td>
+                          <td class="num" data-l="Raf stoğu">{{ qty(i.shelfOnHand) }} {{ i.unit.name }}
+                            @if (belowMinimum(i.shelfOnHand, i.shelfMinimum)) { <span class="badge rp-below">Minimum altında</span> }</td>
+                          <td class="num hide-md" data-l="Min.">{{ i.shelfMinimum === null ? '—' : qty(i.shelfMinimum) }}</td>
+                          <td class="num" data-l="Satılan">{{ qty(i.soldQuantity) }}</td>
+                          <td class="num hide-md" data-l="Günlük ort.">{{ i.averagePerDay === null ? '—' : qty(i.averagePerDay) }}</td>
+                          <td data-l="Yeterlilik">
+                            @if (i.daysOfCover === null) { <span class="badge">Satış yok</span> } @else {
+                              <span class="rp-cover" [attr.data-tone]="coverTone(i.daysOfCover)">
+                                <strong>{{ fmtDays(i.daysOfCover) }} gün</strong>@if (coverTone(i.daysOfCover) === 'danger') { <span class="rp-tone-text">Acil</span> } @else if (coverTone(i.daysOfCover) === 'warn') { <span class="rp-tone-text">Dikkat</span> }
+                                <span class="rp-meter" aria-hidden="true"><span class="rp-meter-fill" [style.width.%]="coverFill(i.daysOfCover) * 100"></span>
+                                  @if (minimumTick(i.shelfMinimum, i.averagePerDay); as tick) { <span class="rp-meter-tick" [style.left.%]="tick * 100"></span> }</span>
+                              </span>
+                            }
+                          </td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                @if (totalPages() > 1) {
+                  <nav class="pager" aria-label="Sayfalama">
+                    <span class="muted pager-count" role="status">{{ (c.page - 1) * pageSize + 1 }}-{{ (c.page - 1) * pageSize + c.items.length }} / {{ c.totalCount }}</span>
+                    <button type="button" class="btn" [disabled]="c.page <= 1" (click)="goPage(c.page - 1)">Önceki</button>
+                    <span>Sayfa {{ c.page }} / {{ totalPages() }}</span>
+                    <button type="button" class="btn" [disabled]="c.page >= totalPages()" (click)="goPage(c.page + 1)">Sonraki</button>
+                  </nav>
+                } @else { <p class="muted pager-count count-foot" role="status">{{ c.totalCount }} ürün</p> }
+                </div>
+              }
+            }
+          }
+
+          @case ('grup') {
+            @if (group(); as g) {
+              @if (g.items.length === 0) {
+                <div class="glass-card"><div class="empty-state"><p class="empty-title">Bu aralıkta tamamlanmış satış yok.</p><p>Tarih aralığını genişletmeyi deneyin.</p>
+                  <button type="button" class="btn" (click)="choosePreset('90')">Son 90 gün</button></div></div>
+              } @else {
+                <section class="glass-card rp-shares" aria-label="Ciro payı">
+                  <ul class="rp-share-list">
+                    @for (r of barRows(); track $index) {
+                      <li>
+                        <span class="rp-share-name">{{ r.item.name ?? 'Markasız ürünler' }}@if (r.item.name === null) { <span class="badge"> Marka atanmamış</span> }</span>
+                        <span class="rp-share-track" aria-hidden="true"><span class="rp-share-fill" [style.width.%]="r.share * 100"></span></span>
+                        <span class="rp-share-val">{{ money(r.item.revenue) }} · {{ pct(r.share) }}</span>
+                      </li>
+                    }
+                  </ul>
+                  @if (shares().length > 12) {
+                    <button type="button" class="btn btn-text" [attr.aria-expanded]="showAllGroups()" (click)="showAllGroups.set(!showAllGroups())">
+                      {{ showAllGroups() ? 'Daha az göster' : 'Diğer (' + (shares().length - 12) + ')' }}</button>
+                  }
+                </section>
+                <div class="glass-card table-card fit"><div class="table-wrap">
+                  <table class="grid cards rp-grid-table">
+                    <caption class="sr-only">{{ g.dimension === 'category' ? 'Kategoriye' : 'Markaya' }} göre ciro</caption>
+                    <thead><tr><th scope="col">{{ g.dimension === 'category' ? 'Kategori' : 'Marka' }}</th><th scope="col" class="num">Ciro</th><th scope="col" class="num">Satış</th><th scope="col" class="num">Kalem</th><th scope="col"><span class="sr-only">İşlem</span></th></tr></thead>
+                    <tbody>
+                      @for (i of g.items; track $index) {
+                        <tr>
+                          <th scope="row" data-l="Ad">{{ i.name ?? 'Markasız ürünler' }}</th>
+                          <td class="num" data-l="Ciro">{{ money(i.revenue) }}</td><td class="num" data-l="Satış">{{ i.saleCount }}</td><td class="num" data-l="Kalem">{{ i.lineCount }}</td>
+                          <td>@if (i.id !== null) { <a [routerLink]="[]" [queryParams]="drillParams(i)">Ürünlere bak</a> }</td>
+                        </tr>
+                      }
+                    </tbody>
+                  </table>
+                </div></div>
+                <p class="muted">Kategori ve marka, ürünün şimdiki kategorisine göre hesaplanır; sonradan taşınan ürünler geçmiş satışlarda yeni kategorisinde görünür.</p>
+              }
+            }
+          }
+        }
+      </div>
+    }
+  }
+</main>

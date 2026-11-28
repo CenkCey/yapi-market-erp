@@ -1,0 +1,67 @@
+<div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestDismiss()">
+  <form class="modal modal-lg" role="dialog" aria-modal="true" aria-labelledby="po-create-title" appModal [busy]="busy()" [attr.aria-busy]="busy()" [attr.inert]="confirmDiscard() ? '' : null" (dismissed)="requestDismiss()" (submit)="submit($event)" novalidate>
+    <div class="modal-head"><h2 id="po-create-title">Sipariş oluşturulsun mu?</h2></div>
+    @if (supplier(); as s) { <p class="muted">Tedarikçi: <b>{{ s.name }}</b> <span class="chip-code code">{{ s.code }}</span></p> }
+
+    @if (failure(); as f) {
+      @switch (f.tag) {
+        @case ('stale') { <div class="alert alert-warn" role="alert"><span>{{ f.message }}</span> <button type="button" class="btn btn-ghost" (click)="reload.emit()">Güncel talepleri yükle</button></div> }
+        @case ('invalidState') { <div class="alert alert-info" role="alert"><span>{{ f.message }}</span> <button type="button" class="btn btn-ghost" (click)="reload.emit()">Güncel talepleri yükle</button></div> }
+        @case ('notMapped') { <div class="alert alert-error" role="alert"><span>{{ f.message }}</span> <button type="button" class="btn btn-ghost" (click)="reload.emit()">Güncel talepleri yükle</button></div> }
+        @case ('variantInactive') { <div class="alert alert-warn" role="alert">{{ f.message }}</div> }
+        @default {
+          <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>
+            @if (f.sameKey) { <button type="button" class="btn btn-text" (click)="submit()">Tekrar dene</button> }
+          </div>
+        }
+      }
+    }
+
+    <div class="table-wrap">
+      <table class="grid cards po-lines">
+        <caption class="sr-only">Sipariş kalemleri</caption>
+        <thead><tr><th scope="col">Ürün</th><th scope="col">Talep</th><th scope="col">Sipariş miktarı</th><th scope="col">Fark</th><th scope="col"><span class="sr-only">İşlem</span></th></tr></thead>
+        <tbody>
+          @for (r of lines(); track r.procurementRequestId; let i = $index) {
+            <tr>
+              <td data-l="Ürün">{{ r.productFamilyName }}<span class="proc-sub"><span class="chip-code code">{{ r.sku }}</span> <span class="muted">#{{ r.variantId }}</span></span></td>
+              <td data-l="Talep" class="muted">{{ fq(r.quantity) }} {{ r.unit.name }}</td>
+              <td data-l="Sipariş miktarı">
+                <div class="proc-qty-row">
+                  <input class="num po-qty" type="text" [id]="'po-qty-' + r.procurementRequestId" [attr.data-autofocus]="i === 0 ? '' : null" [attr.inputmode]="r.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" autocomplete="off"
+                    [attr.aria-label]="r.productFamilyName + ' ' + r.sku + ' sipariş miktarı'" [value]="text(r)" [disabled]="busy()" (input)="setText(r, $any($event.target).value)" (keydown.enter)="onEnter($event)"
+                    [attr.aria-invalid]="rowErrors()[r.procurementRequestId] ? 'true' : null" [attr.aria-describedby]="'po-err-' + r.procurementRequestId" />
+                  <span class="muted">{{ r.unit.name }}</span>
+                </div>
+                <span class="field-error" role="alert" [id]="'po-err-' + r.procurementRequestId">{{ rowErrors()[r.procurementRequestId] ?? '' }}</span>
+              </td>
+              <td data-l="Fark"><span class="delta-pill" [class.is-same]="delta(parsed(r).value ?? r.quantity, r.quantity).kind === 'same'">{{ delta(parsed(r).value ?? r.quantity, r.quantity).kind === 'same' ? 'Talep ile aynı' : delta(parsed(r).value ?? r.quantity, r.quantity).text.replace('Öneri', 'Talep') }}</span></td>
+              <td><button type="button" class="btn btn-text btn-sm" [disabled]="busy()" [attr.aria-label]="r.productFamilyName + ' ' + r.sku + ' kalemini çıkar'" (click)="remove(r.procurementRequestId)">Çıkar</button></td>
+            </tr>
+          }
+        </tbody>
+      </table>
+    </div>
+    @if (lines().length === 0) { <p class="muted">Tüm kalemler çıkarıldı. Vazgeçin ya da pencereyi kapatın.</p> }
+
+    <p class="muted" role="status">{{ lines().length }} kalem@if (totalUnits() !== null && lines().length > 0) { · toplam {{ total() }} {{ lines()[0].unit.name }} }</p>
+    <div class="alert alert-info"><div class="alert-body">
+      <span>Stok bu işlemle değişmez. Sipariş edilen miktar, teslim alınana kadar depo dengesinde 'Yolda' sayılır.</span>
+      <span>Eşik hâlâ altındaysa yeni talep bir sonraki stok hareketinde açılır.</span>
+    </div></div>
+
+    <div class="modal-acts">
+      <button type="button" class="btn" [disabled]="busy()" (click)="requestDismiss()">Vazgeç</button>
+      <button type="submit" class="btn btn-primary" [class.is-busy]="busy()" [disabled]="!canSubmit()">{{ busy() ? 'Oluşturuluyor…' : 'Siparişi oluştur' }}</button>
+    </div>
+  </form>
+  @if (confirmDiscard()) {
+    <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="po-discard-title" appModal (dismissed)="confirmDiscard.set(false)">
+      <div class="modal-head"><h2 id="po-discard-title">Değişiklikler atılsın mı?</h2></div>
+      <div class="modal-acts">
+        <button type="button" class="btn btn-primary" data-autofocus (click)="confirmDiscard.set(false)">Düzenlemeye devam et</button>
+        <button type="button" class="btn btn-danger" (click)="dismissed.emit()">Değişiklikleri at</button>
+      </div>
+    </div>
+  }
+</div>

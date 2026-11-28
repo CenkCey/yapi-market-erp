@@ -1,0 +1,20 @@
+<fieldset class="role-picker" [attr.aria-describedby]="prefix() + '-count' + (error() ? ' ' + prefix() + '-err' : '')">
+  <legend [class.sr-only]="hideLegend()">Roller</legend>
+  <p class="helper">Birden fazla rol seçilebilir.</p>
+  @for (r of rows; track r.role) {
+    <label class="role-row" [class.on]="roles().includes(r.role)" [for]="prefix() + '-' + r.role">
+      <input type="checkbox" [id]="prefix() + '-' + r.role" [checked]="roles().includes(r.role)" [disabled]="disabled() || !!locked()[r.role]"
+        (change)="toggle(r.role, $any($event.target).checked)" />
+      <span class="role-text">
+        <b>{{ r.label }}</b>
+        <span class="muted">{{ r.description }}</span>
+        @if (locked()[r.role]; as why) { <span class="muted"><span class="lock-note">Kilitli.</span> {{ why }}</span> }
+      </span>
+    </label>
+  }
+  @for (u of unknown(); track u) {
+    <label class="role-row on"><input type="checkbox" checked disabled /><span class="role-text"><b class="code">{{ u }}</b><span class="muted">Bilinmeyen rol; olduğu gibi korunur.</span></span></label>
+  }
+  <p class="helper" [id]="prefix() + '-count'" aria-live="polite">{{ roles().length }} rol seçili</p>
+  @if (error(); as e) { <span class="field-error" role="alert" [id]="prefix() + '-err'">{{ e }}</span> }
+</fieldset>

@@ -1,0 +1,176 @@
+<a class="skip-link" href="#main" [attr.inert]="drawerOpen() ? '' : null" (click)="onSkipLink($event)">Ana içeriğe geç</a>
+
+<!-- One stable <router-outlet>: swapping between two outlets on login would re-activate the routed page twice. -->
+<div class="app-frame" [class.shell]="showShell()" [class.rail]="showShell() && railActive()">
+  @if (showShell()) {
+    @if (drawerOpen()) {
+      <div class="scrim" (click)="closeDrawer('trigger')" aria-hidden="true"></div>
+    }
+
+    <div id="sidenav" class="sidenav" [class.open]="drawerOpen()" tabindex="-1"
+      [attr.role]="drawerOpen() ? 'dialog' : null" [attr.aria-modal]="drawerOpen() ? 'true' : null"
+      [attr.aria-label]="drawerOpen() ? 'Menü' : null">
+      @if (drawerOpen()) {
+        <button type="button" class="drawer-close" (click)="closeDrawer('trigger')">
+          <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+            <path d="M5 5l10 10M15 5L5 15" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+          </svg>
+          <span>Kapat</span>
+        </button>
+      }
+      <div class="brand-block">
+        <span class="brand-chip" aria-hidden="true">
+          <svg viewBox="0 0 24 24" width="24" height="24" focusable="false">
+            <path d="M3.5 7l3.5 5.5L10.5 7M7 12.5V18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+            <path d="M13 18V7l3.5 6L20 7v11" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" />
+          </svg>
+        </span>
+        <span class="brand-text">
+          <span class="brand-name">Yapı Market</span>
+          <span class="brand-sub">ERP</span>
+        </span>
+      </div>
+      <nav class="nav-scroll" aria-label="Ana menü">
+        @if (navGroups().length === 0) {
+          <p class="nav-empty">Kullanılabilir menü öğesi yok.</p>
+        }
+        @for (group of mainGroups(); track group.label) {
+          <ng-container *ngTemplateOutlet="groupTpl; context: { $implicit: group }" />
+        }
+      </nav>
+      @if (pinnedGroups().length > 0) {
+        <nav class="nav-pinned" aria-label="Yardım">
+          @for (group of pinnedGroups(); track group.label) {
+            <ng-container *ngTemplateOutlet="groupTpl; context: { $implicit: group }" />
+          }
+        </nav>
+      }
+      <ng-template #groupTpl let-group>
+          <div class="nav-group">
+            <p class="nav-group-label">{{ group.label }}</p>
+            <ul>
+              @for (item of group.items; track item.path) {
+                <li>
+                  <a [routerLink]="item.path" routerLinkActive="active" [routerLinkActiveOptions]="{ paths: item.exact ? 'exact' : 'subset', queryParams: 'ignored', matrixParams: 'ignored', fragment: 'ignored' }" ariaCurrentWhenActive="page"
+                    [attr.title]="railActive() ? item.label : null" [attr.aria-label]="railActive() ? item.label : null"
+                    (click)="onNavLinkClick($event, item.path)">
+                    <svg class="nav-icon" viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor"
+                      stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true" focusable="false">
+                      @for (d of iconPaths(item.icon); track d) {
+                        <path [attr.d]="d" />
+                      }
+                    </svg>
+                    <span class="nav-text">{{ item.label }}</span>
+                    @if (item.path === '/stok/teslimler' && teslimBadge() > 0) { <span class="badge-count" [attr.aria-label]="teslimBadge() + ' sevk bekliyor'">{{ teslimBadge() }}</span> }
+                    @if (item.path === '/tedarik/talepler' && procBadge() > 0) { <span class="badge-count" [attr.aria-label]="procBadge() + ' bekleyen talep'">{{ procBadge() > 99 ? '99+' : procBadge() }}</span> }
+                  </a>
+                </li>
+              }
+            </ul>
+          </div>
+      </ng-template>
+      @if (showUserCard()) {
+        <!-- From 1280 the user chip lives here (the topbar chip is hidden by CSS); same menu, opening upward. -->
+        <div class="sidebar-user" (focusout)="onUserMenuFocusOut($event)">
+          <button type="button" class="user-card" #userCardButton id="user-card-button" (click)="toggleUserMenu('sidebar')"
+            aria-haspopup="menu" [attr.aria-expanded]="userMenuOpenFor('sidebar')"
+            [attr.aria-controls]="userMenuOpenFor('sidebar') ? 'user-menu' : null">
+            <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+            <span class="user">
+              <span class="user-name">{{ session.currentUser()?.displayName }}</span>
+              <span class="user-role">{{ roleText() }}</span>
+            </span>
+            <svg class="chevron" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+              <path d="M5 12l5-5 5 5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+          </button>
+          @if (userMenuOpenFor('sidebar')) {
+            <div class="menu" id="user-menu" role="menu" aria-labelledby="user-card-button" (keydown)="onMenuKeydown($event, 'user-menu')">
+              <a role="menuitem" class="menu-item" tabindex="-1" routerLink="/hesabim/sifre">Şifremi değiştir</a>
+                <button type="button" role="menuitem" class="menu-item" tabindex="-1" (click)="logout()">Çıkış</button>
+            </div>
+          }
+        </div>
+      }
+      @if (canCollapse()) {
+        <div class="sidenav-footer">
+          <button type="button" class="collapse-toggle" (click)="collapsed.set(!collapsed())"
+            [attr.aria-pressed]="collapsed()" aria-label="Menüyü daralt" title="Menüyü daralt">
+            <svg viewBox="0 0 20 20" width="18" height="18" aria-hidden="true" focusable="false">
+              <path d="M12 4l-6 6 6 6" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+            </svg>
+            <span class="nav-text">Daralt</span>
+          </button>
+        </div>
+      }
+    </div>
+
+  }
+  <div class="main-col" [attr.inert]="drawerOpen() ? '' : null">
+    @if (showShell()) {
+        <header class="topbar">
+          <button type="button" class="btn menu-toggle" #drawerToggle (click)="openDrawer()"
+            [attr.aria-expanded]="drawerOpen()" aria-controls="sidenav" aria-label="Menüyü aç">
+            <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+              <path d="M3 5h14M3 10h14M3 15h14" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+            </svg>
+          </button>
+          <span class="topbar-brand">Yapı Market ERP</span>
+  
+          <form class="quick-search" (ngSubmit)="quickSearch()" role="search" novalidate>
+            <label for="quick-variant">Varyant No ile Git</label>
+            <div class="finder-row">
+              <input id="quick-variant" name="quick" type="text" inputmode="numeric" placeholder="Örn. 10002"
+                [(ngModel)]="searchText" (ngModelChange)="searchError.set(null)" autocomplete="off"
+                [attr.aria-invalid]="searchError() ? 'true' : null"
+                [attr.aria-describedby]="searchError() ? 'quick-err' : null" />
+              <button type="submit" class="btn btn-primary">Git</button>
+            </div>
+            @if (searchError(); as err) {
+              <p class="finder-note quick-err" id="quick-err" role="alert">{{ err }}</p>
+            }
+          </form>
+  
+          <div class="theme-menu">
+            <button type="button" class="theme-button" #themeButton id="theme-button" (click)="toggleTheme()"
+              [attr.aria-label]="themeButtonLabel()" [attr.title]="themeButtonLabel()">
+              @if (theme.resolved() === 'dark') {
+                <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+                  <path d="M16.5 11.8A6.8 6.8 0 0 1 8.2 3.5a6.8 6.8 0 1 0 8.3 8.3z" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+                </svg>
+              } @else {
+                <svg viewBox="0 0 20 20" width="20" height="20" aria-hidden="true" focusable="false">
+                  <circle cx="10" cy="10" r="3.4" fill="none" stroke="currentColor" stroke-width="1.6" />
+                  <path d="M10 2.5v2M10 15.5v2M2.5 10h2M15.5 10h2M4.7 4.7l1.4 1.4M13.9 13.9l1.4 1.4M4.7 15.3l1.4-1.4M13.9 6.1l1.4-1.4" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" />
+                </svg>
+              }
+            </button>
+            <span class="sr-only" role="status" aria-live="polite">{{ themeStatus() }}</span>
+          </div>
+
+          <div class="user-menu" (focusout)="onUserMenuFocusOut($event)">
+            <button type="button" class="user-button" #userButton id="user-button" (click)="toggleUserMenu('topbar')"
+              aria-haspopup="menu" [attr.aria-expanded]="userMenuOpenFor('topbar')" [attr.aria-controls]="userMenuOpenFor('topbar') ? 'user-menu' : null">
+              <span class="avatar" aria-hidden="true">{{ initials() }}</span>
+              <span class="user">
+                <span class="user-name">{{ session.currentUser()?.displayName }}</span>
+                <span class="user-role">{{ roleText() }}</span>
+              </span>
+              <svg class="chevron" viewBox="0 0 20 20" width="16" height="16" aria-hidden="true" focusable="false">
+                <path d="M5 8l5 5 5-5" fill="none" stroke="currentColor" stroke-width="1.6" stroke-linecap="round" stroke-linejoin="round" />
+              </svg>
+            </button>
+            @if (userMenuOpenFor('topbar')) {
+              <div class="menu" id="user-menu" role="menu" aria-labelledby="user-button" (keydown)="onMenuKeydown($event, 'user-menu')">
+                <a role="menuitem" class="menu-item" tabindex="-1" routerLink="/hesabim/sifre">Şifremi değiştir</a>
+                <button type="button" role="menuitem" class="menu-item" tabindex="-1" (click)="logout()">Çıkış</button>
+              </div>
+            }
+          </div>
+        </header>
+    }
+    <div class="content" [class.bare]="!showShell()">
+      <router-outlet />
+    </div>
+  </div>
+</div>

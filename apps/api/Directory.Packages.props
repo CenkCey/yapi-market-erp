@@ -1,0 +1,23 @@
+<Project>
+  <!-- Central package versions (maintainer-owned). Approved 2026-10-30 for ERP-005 -->
+  <PropertyGroup>
+    <ManagePackageVersionsCentrally>true</ManagePackageVersionsCentrally>
+    <CentralPackageTransitivePinningEnabled>true</CentralPackageTransitivePinningEnabled>
+  </PropertyGroup>
+  <ItemGroup>
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.SqlServer" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.EntityFrameworkCore.Design" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.OpenApi" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.Authentication.JwtBearer" Version="10.0.14" />
+    <!-- ERP-009 / ADR-038 (approved 2026-10-31): Identity core stores; same 10.0.14 line; no known advisories at approval. -->
+    <PackageVersion Include="Microsoft.AspNetCore.Identity.EntityFrameworkCore" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.AspNetCore.Mvc.Testing" Version="10.0.14" />
+    <PackageVersion Include="Microsoft.NET.Test.Sdk" Version="18.11.0" />
+    <PackageVersion Include="xunit.v3" Version="4.0.2" />
+    <PackageVersion Include="xunit.runner.visualstudio" Version="4.0.1" />
+    <!-- ADR-034 conformance test (approved 2026-10-30): same 2.12.x line as Microsoft.OpenApi used by ASP.NET Core 10.0.14; >= 2.12.0 patched for GHSA-7pxr-59rr-hqj2. -->
+    <PackageVersion Include="Microsoft.OpenApi.YamlReader" Version="2.12.2" />
+    <!-- Security pin (approved 2026-10-30): CVE-2026-84008 / GHSA-846f-f764-76mx in Pkcs 9.0.11 via Microsoft.Data.SqlClient 6.1.7; patched >= 10.0.13. -->
+    <PackageVersion Include="System.Security.Cryptography.Pkcs" Version="10.0.14" />
+  </ItemGroup>
+</Project>

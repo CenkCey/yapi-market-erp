@@ -1,0 +1,138 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Stok hareketleri</h1>
+    <p class="page-sub">Değiştirilemez stok defteri · en yeni hareket üstte</p>
+  </header>
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="filter-pill" [class.is-set]="filter().variantId !== undefined">
+      <label for="f-variant">Varyant No</label>
+      <input id="f-variant" type="text" inputmode="numeric" autocomplete="off" [value]="variantInput()"
+        [attr.aria-invalid]="variantInvalid() ? 'true' : null" [attr.aria-describedby]="variantInvalid() ? 'f-variant-err' : null"
+        (input)="!$any($event.target).value.trim() && applyVariant('')" (keydown.enter)="applyVariant($any($event.target).value)" (blur)="applyVariant($any($event.target).value)" />
+    </div>
+    <div class="filter-pill" [class.is-set]="!!filter().location">
+      <label for="f-location">Konum</label>
+      <select id="f-location" (change)="onLocation($any($event.target).value)">
+        <option value="" [selected]="!filter().location">Tümü</option>
+        @for (o of locationOptions; track o.value) {
+          <option [value]="o.value" [selected]="filter().location === o.value">{{ o.label }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter-pill" [class.is-set]="!!filter().movementType">
+      <label for="f-type">Tür</label>
+      <select id="f-type" (change)="onType($any($event.target).value)">
+        <option value="" [selected]="!filter().movementType">Tümü</option>
+        @for (o of typeOptions; track o.value) {
+          <option [value]="o.value" [selected]="filter().movementType === o.value">{{ o.label }}</option>
+        }
+      </select>
+    </div>
+    @if (hasFilters()) {
+      <button type="button" class="btn filter-reset" (click)="resetFilters()">Filtreleri temizle</button>
+    }
+  </section>
+  @if (variantInvalid()) {
+    <p id="f-variant-err" class="muted" role="alert">Geçersiz Varyant No. Yalnızca rakam, 1 ile 2147483647 arası olmalı.</p>
+  }
+  @if (restarted()) {
+    <p class="muted" role="status">Liste yenilendi, baştan gösteriliyor.</p>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card">
+        <div class="skeleton" role="status" aria-label="Hareketler yükleniyor">
+          @for (n of skeletonRows; track n) {
+            <div class="skeleton-row" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+          }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Stok hareketlerini görüntüleme izniniz bulunmuyor.
+        } @else {
+          <span><strong>Hareketler yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="load()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card state-card">
+        <p class="state-title">
+          @if (hasFilters()) { Bu filtrelerle eşleşen hareket yok } @else { Henüz stok hareketi yok }
+        </p>
+        @if (hasFilters()) {
+          <button type="button" class="btn" (click)="resetFilters()">Filtreleri temizle</button>
+        }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card">
+        <div class="table-wrap">
+          <table class="grid cards movement-grid">
+            <caption class="sr-only">Stok hareketleri, en yeniden eskiye</caption>
+            <thead>
+              <tr>
+                <th scope="col">Saat</th>
+                <th scope="col">Ürün</th>
+                <th scope="col" class="num">Varyant No</th>
+                <th scope="col">Tür ve yön</th>
+                <th scope="col" class="num">{{ quantityHeader() }}</th>
+                <th scope="col">Belge</th>
+                <th scope="col">Yapan</th>
+              </tr>
+            </thead>
+            @for (g of groups(); track g.key) {
+              <tbody>
+                <tr class="day-row"><th scope="rowgroup" colspan="7">{{ g.label }}</th></tr>
+                @for (m of g.rows; track m.movementId) {
+                  <tr>
+                    <td class="cell-muted" data-l="Saat">{{ clock(m.occurredAt) }}</td>
+                    <td class="c-full"><a class="product-link" [routerLink]="['/urunler', m.variantId]"><span class="p-name">{{ m.productFamilyName }}</span>{{ ' ' }}<span class="p-sku">{{ m.sku }}</span></a></td>
+                    <td class="num cell-muted" data-l="Varyant No">{{ m.variantId }}</td>
+                    <td class="c-full">
+                      <span class="mv-type">{{ typeLabel(m.movementType) }}</span>
+                      <span class="mv-dir">
+                        <span [class]="chipClass(m.from)">{{ locationLabel(m.from) }}</span>
+                        <span aria-label="den">&rarr;</span>
+                        <span [class]="chipClass(m.to)">{{ locationLabel(m.to) }}</span>
+                      </span>
+                    </td>
+                    <td class="num q" data-l="Miktar">{{ quantity(m, filter().location) }} <span class="unit">{{ m.unit.name }}</span></td>
+                    <td data-l="Belge">
+                      @if (refLink(m.reference); as link) {
+                        <a [routerLink]="link">{{ refText(m.reference) }}</a>
+                      } @else {
+                        {{ refText(m.reference) }}
+                      }
+                    </td>
+                    <td class="cell-muted" data-l="Yapan">{{ m.createdBy.displayName }}</td>
+                  </tr>
+                }
+              </tbody>
+            }
+          </table>
+        </div>
+        <div class="pager mv-foot">
+          @if (moreFailure(); as f) {
+            <span class="muted" role="alert">Daha eski hareketler yüklenemedi. {{ f.message }}</span>
+          }
+          @if (nextCursor() !== null) {
+            <button type="button" class="btn" [attr.aria-disabled]="loadingMore() ? 'true' : null" (click)="loadMore()">
+              {{ loadingMore() ? 'Yükleniyor…' : moreFailure() ? 'Tekrar dene' : 'Daha eski hareketleri yükle' }}
+            </button>
+          } @else {
+            <span class="muted">Tüm hareketler gösterildi.</span>
+          }
+          <span class="sr-only" aria-live="polite">{{ announce() }}</span>
+        </div>
+      </div>
+    }
+  }
+</main>

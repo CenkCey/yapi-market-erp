@@ -1,0 +1,172 @@
+@switch (state()) {
+  @case ('loading') {
+    <div class="glass-card proc-panel" role="status" aria-busy="true" aria-label="Talep yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+  }
+  @case ('notFound') {
+    <div class="glass-card proc-panel"><div class="empty-state"><p class="empty-title">Bu talep bulunamadı.</p><button type="button" class="btn btn-text" (click)="close()">Listeye dön</button></div></div>
+  }
+  @case ('error') {
+    <div class="alert alert-error" role="alert"><span>{{ loadMessage() }}</span> <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> <button type="button" class="btn btn-text" (click)="close()">Listeye dön</button></div>
+  }
+  @default {
+    @if (req(); as r) {
+      <section class="glass-card proc-panel" aria-labelledby="proc-title">
+        <div class="card-head proc-head">
+          <button type="button" class="btn btn-text proc-back" (click)="close()">← Talepler</button>
+          <h2 id="proc-title" tabindex="-1">{{ r.productFamilyName }}</h2>
+          <p class="proc-sub">
+            <span class="chip-code code">{{ r.sku }}</span> <span class="muted">#{{ r.variantId }} · {{ r.unit.name }}</span>
+            <span class="badge" [class]="statusView(r.status).cls">{{ statusView(r.status).label }}</span>
+            @if (canCatalog()) { <a class="btn btn-text btn-sm" [routerLink]="['/urunler', r.variantId]">Ürünü aç</a> }
+          </p>
+          <p class="muted">{{ triggerLabel(r.triggerType) }} nedeniyle, {{ when(r.createdAt) }}. O anda öngörülen stok {{ fs(r.projectedAtTrigger) }}, minimum {{ fq(r.minimumAtTrigger) }}.
+            @if (r.triggerReferenceId !== null) {
+              @if (r.triggerType === 'REPLENISHMENT_EDIT') { <a [routerLink]="['/stok/ikmal', r.triggerReferenceId]">Reyon talebi #{{ r.triggerReferenceId }}</a> } @else { #{{ r.triggerReferenceId }} }
+            }
+          </p>
+        </div>
+
+        @if (!r.isActive) { <div class="alert alert-warn">Bu ürün pasif. Sipariş vermeden önce ürünün durumunu kontrol edin.</div> }
+        @if (notice(); as n) { <div class="alert alert-ok" role="status">{{ n }}</div> }
+        @if (suggestionNote(); as s) { <div class="alert alert-info" role="status">{{ s }}</div> }
+
+        @if (failure(); as f) {
+          @if (f.pconflict === 'stale') {
+            <div class="alert alert-warn" role="alert">
+              <span>{{ f.message }}</span>
+              <button type="button" class="btn btn-text" (click)="refreshStale(false)">Güncel hali yükle</button>
+              <button type="button" class="btn btn-text" (click)="refreshStale(true)">Yazdıklarımı koru</button>
+            </div>
+          } @else if (f.pconflict === 'invalidState') {
+            <div class="alert alert-info" role="alert">{{ f.message }}</div>
+          } @else { <div class="alert alert-error" role="alert">{{ f.message }}</div> }
+        }
+
+        @if (r.status === 'REJECTED') {
+          <div class="alert alert-info proc-banner">
+            <div class="alert-body">
+              <b>Reddedildi</b>
+              <span class="alert-meta">{{ r.rejectedBy?.displayName }}{{ r.rejectedAt ? ', ' + when(r.rejectedAt) : '' }}</span>
+              @if (r.rejectReason) { <blockquote class="proc-reason">{{ r.rejectReason }}</blockquote> }
+              <span class="muted">Bu ürün için eşik yeniden aşılırsa yeni bir talep açılır.</span>
+            </div>
+          </div>
+        } @else if (r.status === 'CONVERTED_TO_PO') {
+          <div class="alert alert-ok proc-banner"><div class="alert-body"><b>Siparişe dönüştü</b><span class="alert-meta">{{ r.convertedBy?.displayName }}{{ r.convertedAt ? ', ' + when(r.convertedAt) : '' }}</span></div></div>
+        }
+
+        <div class="card-body proc-need">
+          <h3>{{ pending() ? 'Depo dengesi' : 'Depo dengesi (şu an)' }}</h3>
+          <p class="muted">Depodaki gerçek durum şu an; talep anındakiyle farklı olabilir.</p>
+          <app-need-bridge [need]="r.need" [suggested]="r.suggestedQuantity" [quantity]="pending() ? liveQuantity() : null" [unit]="r.unit.name" />
+          @if (r.need.projected !== r.projectedAtTrigger) { <p class="muted">Talep anında {{ fs(r.projectedAtTrigger) }}, şimdi {{ fs(r.need.projected) }}. Stok bu arada değişti.</p> }
+          <button type="button" class="btn btn-sm" (click)="load()" aria-label="Depo dengesini yenile" [disabled]="dirty()">Yenile</button>
+        </div>
+
+        <form class="card-body proc-order" (submit)="save($event)" novalidate [attr.aria-busy]="saving()">
+          <h3>Sipariş</h3>
+          @if (editable()) {
+            <div class="field">
+              <label for="proc-qty">Sipariş miktarı <span aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span></label>
+              <div class="proc-qty-row">
+                <input id="proc-qty" class="num" type="text" [attr.inputmode]="r.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" autocomplete="off" [value]="qtyText()"
+                  (input)="qtyText.set($any($event.target).value); qtyError.set(null)" [attr.aria-invalid]="qtyError() || (qtyDirty() && parsedQty().error) ? 'true' : null" aria-describedby="proc-qty-help proc-qty-err" />
+                <span class="muted">{{ r.unit.name }}</span>
+              </div>
+              <span id="proc-qty-help" class="helper">
+                {{ delta().kind === 'none' ? delta().text : delta().kind === 'same' ? 'Öneriyle aynı' : delta().text }}
+                @if (showUseSuggestion()) { <button type="button" class="btn btn-text btn-sm" (click)="useSuggestion()">Öneriyi kullan: {{ fq(r.suggestedQuantity) }}</button> }
+              </span>
+              <span id="proc-qty-err" class="field-error" role="alert">@if (qtyError() ?? (qtyDirty() ? parsedQty().error : null); as e) { {{ e }} }</span>
+            </div>
+            <div class="field">
+              <label for="proc-supplier">Tedarikçi</label>
+              @if (optionsFailed()) {
+                <p>{{ r.supplier ? r.supplier.name : 'Seçilmedi' }}</p>
+                <span class="field-error" role="alert">Tedarikçi listesi yüklenemedi. <button type="button" class="btn btn-text btn-sm" (click)="loadOptions()">Tekrar dene</button></span>
+              } @else if (options() !== null && options()!.length === 0) {
+                <select id="proc-supplier" disabled><option>Seçilmedi</option></select>
+                <span class="helper">Bu ürüne bağlı tedarikçi yok. @if (canSupplier()) { <a [routerLink]="['/urunler', r.variantId]">Tedarikçi bağla</a> }</span>
+              } @else {
+                <select id="proc-supplier" [disabled]="options() === null" (change)="setSupplier($any($event.target).value)" [attr.aria-invalid]="supplierError() ? 'true' : null" aria-describedby="proc-sup-help proc-sup-err">
+                  <option value="" [selected]="supplierSel() === null">Seçilmedi</option>
+                  @if (r.supplier && savedSupplierGone()) { <option [value]="r.supplier.supplierId" disabled [selected]="supplierSel() === r.supplier.supplierId">{{ r.supplier.name }} · {{ r.supplier.code }} · seçilemez</option> }
+                  @for (o of options() ?? []; track o.supplier.supplierId) {
+                    <option [value]="o.supplier.supplierId" [disabled]="!o.supplier.isActive" [selected]="supplierSel() === o.supplier.supplierId">{{ o.supplier.name }} · {{ o.supplier.code }}{{ o.isDefault ? ' · varsayılan' : '' }}{{ o.supplier.isActive ? '' : ' · pasif' }}</option>
+                  }
+                </select>
+                @if (savedSupplierGone()) { <span class="alert alert-warn">Bu tedarikçi artık seçilemez (pasif ya da bağlantısı kaldırılmış). Başka bir tedarikçi seçin.</span> }
+              }
+              <span id="proc-sup-help" class="helper">Yalnızca bu ürüne bağlı tedarikçiler seçilebilir.</span>
+              <span id="proc-sup-err" class="field-error" role="alert">@if (supplierError(); as e) { {{ e }} }</span>
+            </div>
+            @if (dirty()) { <p class="muted" aria-live="polite">● Kaydedilmemiş değişiklik</p> }
+          } @else {
+            <dl class="details">
+              <dt>Sipariş miktarı</dt><dd>{{ fq(r.quantity) }} {{ r.unit.name }} <span class="muted">· {{ qd(r.quantity, r.suggestedQuantity).text }}</span></dd>
+              <dt>Tedarikçi</dt><dd>{{ r.supplier ? r.supplier.name + ' · ' + r.supplier.code : 'Seçilmedi' }}</dd>
+            </dl>
+          }
+
+          @if (editable()) {
+            <div class="card-foot proc-foot">
+              <button type="button" class="btn btn-danger-ghost" [disabled]="saving()" (click)="openReject()">Reddet</button>
+              <button type="submit" class="btn" [attr.aria-disabled]="!dirty() || saving()" [class.is-busy]="saving()">{{ saving() ? 'Kaydediliyor…' : 'Kaydet' }}</button>
+              <button type="button" class="btn btn-primary" [attr.aria-disabled]="!canConvert()" aria-describedby="proc-convert-help" (click)="openConvert()">Siparişe dönüştür</button>
+              <span id="proc-convert-help" class="helper">{{ dirty() ? 'Önce değişiklikleri kaydedin.' : !r.supplier ? 'Önce bir tedarikçi seçin.' : !r.supplier.isActive || !r.isActive ? 'Tedarikçi ya da ürün pasif.' : 'Bu talebi tek kalemli sipariş olarak onaylar.' }}</span>
+            </div>
+          }
+        </form>
+
+        <div class="card-body proc-history">
+          <h3>Geçmiş <span class="muted">(yeniden eskiye)</span></h3>
+          <ol class="proc-timeline">
+            @for (e of events(); track e.eventId) {
+              <li>
+                <span>{{ eventText(e) }}</span>
+                <span class="muted">{{ e.actor?.displayName ?? 'Sistem' }} · <time [attr.datetime]="e.occurredAt">{{ when(e.occurredAt) }}</time></span>
+              </li>
+            }
+          </ol>
+          @if (r.events.length > 5) {
+            <button type="button" class="btn btn-text btn-sm" [attr.aria-expanded]="showAllEvents()" (click)="showAllEvents.set(!showAllEvents())">{{ showAllEvents() ? 'Daha az göster' : 'Tümünü göster (' + r.events.length + ')' }}</button>
+          }
+        </div>
+      </section>
+
+      @if (convertOpen()) { <app-po-create-dialog [rows]="convertRows()" (created)="onCreated($event)" (dismissed)="convertOpen.set(false)" (reload)="onStale()" /> }
+
+      @if (rejectOpen()) {
+        <div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestCloseReject()">
+          <form class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="proc-reject-title" appModal [busy]="rejecting()" (dismissed)="requestCloseReject()" (submit)="reject($event)" novalidate>
+            <div class="modal-head"><h2 id="proc-reject-title">Talep reddedilsin mi?</h2></div>
+            <p class="muted">{{ r.productFamilyName }} · {{ r.sku }} · {{ fq(r.quantity) }} {{ r.unit.name }}</p>
+            @if (rejectFailure(); as f) { <div class="alert alert-error" role="alert">{{ f.message }}</div> }
+            <div class="field">
+              <label for="proc-reason">Red gerekçesi <span aria-hidden="true">*</span><span class="sr-only"> (zorunlu)</span></label>
+              <textarea id="proc-reason" rows="4" data-autofocus [value]="reason()" (input)="reason.set($any($event.target).value); reasonError.set(null)" [attr.aria-invalid]="reasonError() ? 'true' : null" aria-describedby="proc-reason-help proc-reason-err"></textarea>
+              <span id="proc-reason-help" class="helper">Bu gerekçe talebin geçmişinde herkese görünür. ({{ reason().length }} / {{ reasonMax }})</span>
+              <span class="proc-presets">@for (p of presets; track p) { <button type="button" class="btn btn-sm" (click)="reason.set(p)">{{ p }}</button> }</span>
+              <span id="proc-reason-err" class="field-error" role="alert">@if (reasonError(); as e) { {{ e }} }</span>
+            </div>
+            @if (dirty()) { <p class="muted">Kaydedilmemiş miktar ve tedarikçi değişiklikleri talebin reddiyle birlikte yok sayılır.</p> }
+            <div class="alert alert-info"><div class="alert-body"><b>Bu işlem geri alınamaz.</b><span>Reddedilen talebin miktarı ve tedarikçisi artık değiştirilemez.</span><span>Reddetmek yeni talebi engellemez: bu ürün için bir sonraki stok hareketinde eşik yine aşılırsa yeni bir talep açılır.</span></div></div>
+            <div class="modal-acts">
+              <button type="button" class="btn" [disabled]="rejecting()" (click)="requestCloseReject()">Vazgeç</button>
+              <button type="submit" class="btn btn-danger" [class.is-busy]="rejecting()" [disabled]="rejecting() || reason().trim() === ''">{{ rejecting() ? 'İşleniyor…' : 'Talebi reddet' }}</button>
+            </div>
+          </form>
+          @if (confirmReason()) {
+            <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="proc-discard-title" appModal (dismissed)="confirmReason.set(false)">
+              <div class="modal-head"><h2 id="proc-discard-title">Gerekçe atılsın mı?</h2></div>
+              <div class="modal-acts">
+                <button type="button" class="btn btn-primary" data-autofocus (click)="confirmReason.set(false)">Yazmaya devam et</button>
+                <button type="button" class="btn btn-danger" (click)="discardReason()">Gerekçeyi at</button>
+              </div>
+            </div>
+          }
+        </div>
+      }
+    }
+  }
+}

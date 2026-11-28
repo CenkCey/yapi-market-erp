@@ -1,0 +1,9 @@
+/* Shared mobile classes live in src/styles.scss. No header here, so add the status-bar safe area ourselves. */
+.login { min-height: 100%; justify-content: center; gap: 32px; padding-top: calc(32px + env(safe-area-inset-top)); padding-bottom: max(16px, env(safe-area-inset-bottom)); }
+.brand { display: flex; gap: 14px; align-items: center; }
+.login-form { display: flex; flex-direction: column; gap: 12px; }
+.note { text-align: center; }
+@media (orientation: landscape) and (max-height: 500px) {
+  .login { flex-direction: row; align-items: center; gap: 24px; padding-top: 12px; }
+  .brand, .login-form { flex: 1; margin: 0; }
+}

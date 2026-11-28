@@ -1,0 +1,92 @@
+<main id="main">
+  <header class="page-head">
+    <h1>Satış girişi</h1>
+    <p class="page-sub">Satış kaydı rafı düşürür; ödeme alınmaz.</p>
+  </header>
+
+  <div class="sale-grid"><div class="sale-main">
+  <section class="glass-card sale-add" aria-label="Satır ekle">
+    <form (submit)="$event.preventDefault(); addVariant()" novalidate>
+      <div class="field">
+        <label for="s-variant">Varyant No</label>
+        <div class="add-row">
+          <div class="add-input">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4L8 20M16 4l-2 16M4.5 9h16M3.5 15h16" /></svg>
+            <input id="s-variant" type="text" inputmode="numeric" autocomplete="off" autofocus placeholder="Varyant No" [value]="variantText()"
+              (input)="variantText.set($any($event.target).value)" [attr.aria-invalid]="lookupError() ? 'true' : null"
+              [attr.aria-describedby]="lookupError() ? 's-variant-err' : 's-variant-hint'" />
+          </div>
+          <button type="submit" class="btn btn-primary btn-add" [disabled]="lookupBusy()">@if (lookupBusy()) { Aranıyor… } @else { Ekle }</button>
+        </div>
+        @if (lookupError()) { <span id="s-variant-err" class="field-error" role="alert">{{ lookupError() }}</span> }
+        @else { <span id="s-variant-hint" class="helper">Enter ile ekle</span> }
+      </div>
+    </form>
+  </section>
+
+  <div class="sr-only" aria-live="polite">{{ announce() }}</div>
+
+  <section class="glass-card table-card fit" aria-label="Sepet">
+    @if (lines().length === 0) {
+      <div class="empty-state">
+        <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 4h2l2.4 10.5h10.2L20 7H6.2" /><path d="M9 19.5h.01M17 19.5h.01" /></svg></span>
+        <p class="empty-title">Sepet boş</p>
+        <p>Varyant No yazıp Enter'a basın.</p>
+      </div>
+    } @else {
+      <div class="table-wrap">
+        <table class="grid cards">
+          <caption class="sr-only">Satış satırları</caption>
+          <thead>
+            <tr>
+              <th scope="col">Ürün</th>
+              <th scope="col" class="num">Varyant No</th>
+              <th scope="col" class="num">Raf stoğu</th>
+              <th scope="col" class="num">Birim fiyat</th>
+              <th scope="col">Miktar</th>
+              <th scope="col" class="num">Tutar</th>
+              <th scope="col" class="act"><span class="sr-only">İşlem</span></th>
+            </tr>
+          </thead>
+          <tbody>
+            @for (l of lines(); track l.variantId) {
+              <tr [class.err]="lineProblem(l)">
+                <td class="c-full"><span class="p-name">{{ l.name }}</span><span class="p-sku">{{ l.sku }}</span></td>
+                <td class="num" data-l="Varyant No">{{ l.variantId }}</td>
+                <td class="num" data-l="Raf stoğu">{{ formatQuantity(l.shelfAvailable) }} {{ l.unit.code }}</td>
+                <td class="num" data-l="Birim fiyat">{{ formatTry(l.unitPrice) }}</td>
+                <td data-l="Miktar">
+                  <div class="stepper"><button type="button" class="btn" [attr.aria-label]="'Miktarı azalt: ' + l.name" (click)="step(l.variantId, -1)">−</button><input type="text" [attr.inputmode]="l.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" [value]="l.qtyText"
+                    [attr.id]="'q-' + l.variantId" [attr.aria-label]="'Miktar: ' + l.name" [attr.aria-invalid]="lineProblem(l) ? 'true' : null"
+                    [attr.aria-describedby]="lineProblem(l) ? 'qe-' + l.variantId : null" (input)="onQty(l.variantId, $any($event.target).value)" /><button type="button" class="btn" [attr.aria-label]="'Miktarı artır: ' + l.name" (click)="step(l.variantId, 1)">+</button></div>
+                  @if (lineProblem(l)) { <span class="field-error" [attr.id]="'qe-' + l.variantId" role="alert"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M12 8v5M12 16.5v.01" /></svg>{{ lineProblem(l) }}</span> }
+                </td>
+                <td class="num" data-l="Tutar">{{ lineTotal(l) }}</td>
+                <td class="act"><button type="button" class="btn btn-sm btn-icon-sq btn-danger-ghost" [attr.aria-label]="'Satırı kaldır: ' + l.name" (click)="remove(l.variantId)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg></button></td>
+              </tr>
+            }
+          </tbody>
+        </table>
+      </div>
+    }
+    <div class="card-foot"><span class="muted">{{ lines().length }} / {{ maxLines }} satır</span></div>
+  </section>
+
+  </div>
+  <section class="glass-card sale-aside" aria-label="Özet">
+    <h2>Özet</h2>
+    <dl class="kv">
+      <dt>Satır</dt><dd>{{ lines().length }}</dd>
+      <dt>Toplam miktar</dt><dd>{{ totalQty() }}</dd>
+    </dl>
+    <div class="sale-total"><span>Tahmini toplam</span><b>{{ total() }}</b></div>
+    <p class="helper">Tutar yalnızca bilgi içindir; fiyat satış tamamlanınca sunucuda kaydedilir.</p>
+    @if (submitError()) { <div class="alert alert-error" role="alert">{{ submitError() }}</div> }
+    @if (blocker() && lines().length > 0) { <div class="alert alert-warn" id="s-block"><span>{{ blocker() }}</span></div> }
+    @if (lines().length === 0) { <p class="helper" id="s-block">Sepet boş; satış tamamlanamaz.</p> }
+    <button type="button" class="btn btn-primary" [attr.aria-disabled]="blocker() || submitBusy() ? 'true' : null"
+      [attr.aria-describedby]="blocker() ? 's-block' : null" (click)="submit()">@if (submitBusy()) { Kaydediliyor… } @else { Satışı tamamla }</button>
+    <button type="button" class="btn btn-text" [disabled]="lines().length === 0 || submitBusy()" (click)="clear()">Sepeti temizle</button>
+  </section>
+</div>
+</main>

@@ -1,0 +1,134 @@
+<header class="hdr">
+  <a class="bk" routerLink="/sorgula" aria-label="Geri: Ürün No"><svg icon="back"></svg><span>Ürün No</span></a>
+  <span class="spacer"></span>
+  @if (found()) {
+    <button type="button" class="hact refresh" (click)="refresh()"><svg icon="refresh"></svg><span>Yenile</span></button>
+  }
+</header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+  <main class="screen">
+    @switch (state().kind) {
+      @case ('loading') {
+        <div role="status" aria-label="Ürün yükleniyor" class="list">
+          <span class="skel" style="height: 2rem; width: 60%"></span>
+          <span class="skel" style="height: 8rem"></span>
+          <span class="skel" style="height: 3rem; width: 80%"></span>
+        </div>
+      }
+      @case ('invalid') {
+        <h1 class="s24 b">Geçersiz VariantId</h1>
+        <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>Geçersiz VariantId. Yalnızca 1 - 2147483647 arası sayı girilebilir.</span></p>
+        <a class="btn2" routerLink="/sorgula">Yeni sorgu</a>
+      }
+      @case ('notFound') {
+        <h1 class="s24 b">Bu ID'ye ait ürün yok</h1>
+        <p class="banner banner-warn" role="status"><svg icon="info"></svg><span>Bu ID'ye ait ürün yok. Numarayı kontrol edip tekrar deneyin.</span></p>
+        <a class="btn2" routerLink="/sorgula">Yeni sorgu</a>
+      }
+      @case ('error') {
+        @if (errorOf(); as err) {
+          <h1 class="s24 b">Ürün yüklenemedi</h1>
+          <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ err.message }}</span></p>
+          @if (canRetry(err.failure)) {
+            <button type="button" class="btn2 retry" (click)="retry()"><svg icon="refresh"></svg>Tekrar dene</button>
+          }
+          <a class="btn2" routerLink="/sorgula">Yeni sorgu</a>
+        }
+      }
+      @case ('found') {
+        @if (found(); as f) {
+          @let v = f.variant;
+          @let fr = v.unit.allowsFractionalQuantity;
+          @if (refreshError(); as msg) {
+            <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ msg }}</span></p>
+          }
+          <div class="cols2">
+            <article class="card" aria-label="Ürün" style="display: flex; flex-direction: column; gap: 10px">
+              @if (!v.isActive) {
+                <p class="banner banner-off" role="status"><svg icon="lock"></svg><span>Bu varyant pasif. Kayıt ve stok bilgisi yalnızca görüntülenir.</span></p>
+              }
+              <div class="row2" style="flex-wrap: wrap">
+                @if (!v.isActive) { <span class="badge badge-off"><svg icon="x"></svg>Pasif</span> }
+                @if (v.shelfAssignment) {
+                  <span class="st info"><svg icon="shelf"></svg>Raf {{ v.shelfAssignment.code }}</span>
+                } @else {
+                  <span class="st off"><svg icon="shelf"></svg>Raf atanmamış</span>
+                }
+              </div>
+              <div>
+                <h1 class="s24 b">{{ v.productFamily.name }}</h1>
+                <p class="s13 muted">SKU: <span class="mono">{{ v.sku }}</span> · No <span class="mono">{{ v.variantId }}</span> ·
+                  <b class="price" [class.muted]="!v.isActive">{{ formatTry(v.salesPrice) }}</b></p>
+              </div>
+              <dl class="details">
+                <dt>Marka</dt><dd>{{ v.productFamily.brand?.name ?? '-' }}</dd>
+                <dt>Kategori</dt><dd>{{ v.productFamily.category.name }}</dd>
+                <dt>Birim</dt><dd>{{ v.unit.name }}</dd>
+              </dl>
+            </article>
+
+            <section class="stock" aria-label="Stok">
+              <h2 class="sec"><span>Stok · Toplam {{ formatQty(v.stock.total, fr) }} {{ v.unit.name }}</span></h2>
+              <div class="tiles2">
+                @for (t of tiles(v); track t.label) {
+                  <div class="sk" [class.shelf]="t.label === 'Raf'" [class.wh]="t.label === 'Depo'" [class.low]="t.badge">
+                    <p class="loc" [class.shelf]="t.label === 'Raf'" [class.wh]="t.label === 'Depo'"><svg [icon]="t.label === 'Raf' ? 'shelf' : 'wh'"></svg>{{ t.label === 'Raf' ? 'RAF' : 'DEPO' }}</p>
+                    <p class="n">{{ formatQty(t.balance.onHand, fr) }}<small>{{ v.unit.name }}</small></p>
+                    @if (t.badge) {
+                      <p class="st" [class.err]="t.badge === t.empty" [class.warn]="t.badge !== t.empty"><svg [icon]="t.badge === t.empty ? 'x' : 'warn'"></svg>{{ t.badge }}</p>
+                    }
+                    @if (t.minimum !== null) {
+                      <p class="min">Asgari {{ formatQty(t.minimum, fr) }}</p>
+                    }
+                  </div>
+                }
+              </div>
+              @if (inTransit(v) || f.openRequest) {
+                <div class="card transit">
+                  @if (inTransit(v); as qty) {
+                    <p>Yolda <b class="mono">{{ formatQty(qty, fr) }}</b> {{ v.unit.name }}</p>
+                  }
+                  @if (f.openRequest; as r) {
+                    <p class="req">Açık talep: <b class="mono">{{ formatQty(r.quantity, fr) }}</b> {{ v.unit.name }} <span class="st info">{{ statusText(r.status) }}</span></p>
+                  }
+                </div>
+              }
+              @if (f.requestUnavailable) {
+                <p class="banner banner-warn" role="status"><svg icon="info"></svg><span>Açık talep bilgisi alınamadı.</span></p>
+              }
+              @if (showLedger(v)) {
+                <table class="ledger">
+                  <caption>Ayrıntı</caption>
+                  <thead><tr><th></th><th>Eldeki</th><th>Rezerve</th><th>Kullanılabilir</th></tr></thead>
+                  <tbody>
+                    @for (row of [['Raf', v.stock.shelf], ['Depo', v.stock.warehouse], ['Yolda', v.stock.inTransit]]; track row[0]) {
+                      <tr>
+                        <th scope="row">{{ row[0] }}</th>
+                        <td>{{ formatQty($any(row[1]).onHand, fr) }}</td>
+                        <td>{{ formatQty($any(row[1]).reserved, fr) }}</td>
+                        <td>{{ formatQty($any(row[1]).available, fr) }}</td>
+                      </tr>
+                    }
+                  </tbody>
+                </table>
+              }
+              @if (fetchedAt(); as at) {
+                <p class="s13 muted asof">{{ hhmm(at) }} itibarıyla</p>
+              }
+            </section>
+          </div>
+        }
+      }
+    }
+  </main>
+</ion-content>
+
+@if (found()) {
+  <div class="foot">
+    <a class="act primary-link" routerLink="/sorgula"><span>Yeni sorgu</span><svg icon="hash"></svg></a>
+  </div>
+}

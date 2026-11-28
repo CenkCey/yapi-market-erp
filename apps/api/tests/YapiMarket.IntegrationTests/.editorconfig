@@ -1,0 +1,4 @@
+# Integration tests drive an in-process TestServer through HttpClient; per-call cancellation tokens add noise without value here.
+# Warnings are errors repo-wide (Directory.Build.props), so this analyzer is turned off for this project only.
+[*.cs]
+dotnet_diagnostic.xUnit1051.severity = none

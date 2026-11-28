@@ -1,0 +1,115 @@
+<header class="hdr">
+  <h1>Bugün
+    <span class="sub" [attr.aria-label]="fetchedAt() ? 'Saat ' + hhmm(fetchedAt()!) + ' itibarıyla' : null">
+      @if (ready(); as r) { {{ storeDay(r.summary.storeDate) }} }
+      @if (fetchedAt(); as at) { · {{ hhmm(at) }} }
+    </span>
+  </h1>
+  <button type="button" class="hact refresh" (click)="refresh()"><svg icon="refresh"></svg><span>Yenile</span></button>
+  <button type="button" class="av" [attr.aria-label]="'Kullanıcı menüsü: ' + (user()?.displayName ?? '') + ', görünüm, çıkış'"
+          [attr.aria-expanded]="menuOpen()" aria-controls="user-menu" (click)="menuOpen.set(!menuOpen())">{{ initials() }}</button>
+  @if (menuOpen()) {
+    <div class="menu" id="user-menu" role="group" aria-label="Kullanıcı menüsü">
+      <p class="b">{{ user()?.displayName }}</p>
+      <app-theme-picker />
+      @if (canSupport()) {
+        <a class="btn2" routerLink="/destek" (click)="menuOpen.set(false)"><svg icon="info"></svg>Destek</a>
+      }
+      <a class="btn2" routerLink="/sifre" (click)="menuOpen.set(false)">Şifre değiştir</a>
+      <button type="button" class="btn2 danger logout" (click)="logout()">Çıkış yap</button>
+      <button type="button" class="btn2" (click)="menuOpen.set(false)">Kapat</button>
+    </div>
+  }
+</header>
+
+<ion-content>
+  <ion-refresher slot="fixed" (ionRefresh)="pull($event)">
+    <ion-refresher-content></ion-refresher-content>
+  </ion-refresher>
+  <main class="screen">
+    @for (p of pendingReceives(); track p.shipmentId) {
+      <a class="banner banner-warn" [routerLink]="['/teslim-al', p.shipmentId]"
+        ><svg icon="clock"></svg><span>Sevkiyat {{ p.shipmentId }}: Sonucu bilinmiyor - Tekrar gönder</span><svg icon="chev"></svg></a>
+    }
+
+    @switch (state().kind) {
+      @case ('loading') {
+        <div role="status" aria-label="Ana sayfa yükleniyor" class="list">
+          <span class="skel" style="height: 104px"></span>
+          <span class="skel" style="height: 64px"></span>
+          <span class="skel" style="height: 64px"></span>
+        </div>
+      }
+      @case ('error') {
+        @if (errorOf(); as err) {
+          <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ err.message }}</span></p>
+          @if (canRetry(err.failure)) {
+            <button type="button" class="btn2 retry" (click)="retry()"><svg icon="refresh"></svg>Tekrar dene</button>
+          }
+        }
+      }
+      @case ('ready') {
+        @if (ready(); as r) {
+          @if (refreshError(); as msg) {
+            <p class="banner banner-error" role="alert"><svg icon="warn"></svg><span>{{ msg }}</span></p>
+          }
+          @if (stale()) {
+            <p class="banner banner-warn stale" role="status"><svg icon="clock"></svg><span>Veriler eski olabilir. Yenileyin.</span></p>
+          }
+          <div class="home-grid">
+            <div class="kpis" aria-label="Durum" role="group">
+              @for (t of tiles(r); track t.label) {
+                @if (t.link) {
+                  <a class="tile" [class.warn]="t.warn" [routerLink]="t.link"><span class="n">{{ t.value }}</span><span class="lb">{{ t.label }}<svg icon="chev"></svg></span></a>
+                } @else {
+                  <div class="tile" [class.warn]="t.warn"><span class="n">{{ t.value }}</span><span class="lb">{{ t.label }}@if (t.warn) {<svg icon="warn"></svg>}</span></div>
+                }
+              }
+              @if (tiles(r).length === 0) {
+                <p class="muted no-tiles">Bu rol için durum özeti yok.</p>
+              }
+            </div>
+
+            <section class="list" aria-labelledby="urgent-h">
+              <h2 class="sec" id="urgent-h">Acil işler · {{ r.summary.urgent.totalCount }}</h2>
+              @if (r.summary.urgent.items.length === 0) {
+                <p class="muted">Acil iş yok</p>
+              } @else {
+                <ul class="list urgent">
+                  @for (u of rows(r.summary.urgent.items); track $index) {
+                    @let t = target(u);
+                    @let k = kind(u.kind);
+                    <li>
+                      @if (t.link) {
+                        <a class="ur" [routerLink]="t.link">
+                          <span class="k"><svg [icon]="k[0]"></svg></span>
+                          <span><span class="row-label">{{ u.label || 'Adsız kayıt' }}@if (u.sku && isDup(u.label)) { <span class="chip-sku mono">{{ skuTail(u.sku) }}</span>}</span><span class="row-meta line"><span>{{ k[1] }}</span>@if (u.sku) {<span class="sep">·</span><span class="mono sku">{{ u.sku }}</span>}</span></span>
+                          <span class="rt">{{ since(u.since, now()) }}@if (t.webTag) {<span class="web-tag">Web</span>}</span>
+                          <svg icon="chev" class="cv"></svg>
+                        </a>
+                      } @else {
+                        <div class="ur plain">
+                          <span class="k"><svg [icon]="k[0]"></svg></span>
+                          <span><span class="row-label">{{ u.label || 'Adsız kayıt' }}@if (u.sku && isDup(u.label)) { <span class="chip-sku mono">{{ skuTail(u.sku) }}</span>}</span><span class="row-meta line"><span>{{ k[1] }}</span>@if (u.sku) {<span class="sep">·</span><span class="mono sku">{{ u.sku }}</span>}</span></span>
+                          <span class="rt">{{ since(u.since, now()) }}@if (t.webTag) {<span class="web-tag">Web</span>}</span>
+                          <span></span>
+                        </div>
+                      }
+                    </li>
+                  }
+                </ul>
+                @if (r.summary.urgent.items.length > 5 && !showAll()) {
+                  <button type="button" class="btn2 show-all" (click)="showAll.set(true)">Tümünü göster ({{ r.summary.urgent.totalCount }})</button>
+                }
+              }
+            </section>
+          </div>
+        }
+      }
+    }
+  </main>
+</ion-content>
+
+<div class="foot">
+  <a class="omni primary-link" routerLink="/sorgula"><svg icon="hash"></svg><span>Ürün No gir</span><svg icon="arrow"></svg></a>
+</div>

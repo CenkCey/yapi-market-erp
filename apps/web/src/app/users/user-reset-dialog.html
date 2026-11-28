@@ -1,0 +1,36 @@
+<div class="modal-scrim" (mousedown)="$event.target === $event.currentTarget && requestClose()">
+  <form class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="ur-title" appModal [busy]="submitting()" (dismissed)="requestClose()" (submit)="submit($event)" novalidate [attr.aria-busy]="submitting()">
+    <div class="modal-head">
+      <h2 id="ur-title">{{ user().displayName }} için şifre sıfırla</h2>
+      <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="submitting()" (click)="requestClose()"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+    </div>
+    <ul>
+      <li>Yeni şifreyi siz yazarsınız ve kullanıcıya iletirsiniz.</li>
+      <li>Kullanıcının tüm açık oturumları hemen kapanır.</li>
+      <li>Kullanıcı bir sonraki girişte şifresini değiştirmek zorunda kalır.</li>
+      <li>Hesap kilitliyse kilit kalkar.</li>
+    </ul>
+    @if (failure(); as f) {
+      <div class="alert" [class.alert-warn]="f.kind === 'network'" [class.alert-error]="f.kind !== 'network'" role="alert">
+        <span>{{ f.message }}</span>
+        @if (f.kind === 'validation') { <a class="btn btn-text" routerLink="/hesabim/sifre">Şifremi değiştir</a> }
+      </div>
+    }
+    <app-password-field fieldId="ur-password" label="Yeni şifre" [(value)]="password" [showHints]="true" [userName]="user().userName" [autofocus]="true"
+      [error]="error()" [rejections]="rejections()" (edited)="edited()" />
+    <div class="modal-acts">
+      <button type="button" class="btn" [disabled]="submitting()" (click)="requestClose()">Vazgeç</button>
+      <button type="submit" class="btn btn-danger" [class.is-busy]="submitting()" [disabled]="submitting()">{{ submitting() ? 'Sıfırlanıyor…' : 'Şifreyi sıfırla' }}</button>
+    </div>
+  </form>
+  @if (confirmDiscard()) {
+    <div class="modal modal-sm modal-over" role="alertdialog" aria-modal="true" aria-labelledby="ur-discard" appModal (dismissed)="confirmDiscard.set(false)">
+      <div class="modal-head"><h2 id="ur-discard">Değişiklikler atılsın mı?</h2></div>
+      <p>Yazdığınız şifre atılacak.</p>
+      <div class="modal-acts">
+        <button type="button" class="btn btn-primary" data-autofocus (click)="confirmDiscard.set(false)">Düzenlemeye dön</button>
+        <button type="button" class="btn btn-danger" (click)="close()">Değişiklikleri at</button>
+      </div>
+    </div>
+  }
+</div>

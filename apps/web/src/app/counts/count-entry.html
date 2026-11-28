@@ -1,0 +1,129 @@
+<main id="main">
+  <a class="back-link" routerLink="/stok/sayim"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Sayımlar</a>
+  <header class="page-head">
+    <h1>Yeni sayım</h1>
+    <p class="page-sub">Gördüğünüz miktarı yazın. Sayım stoğu değiştirmez; yönetici onayından sonra fark işlenir.</p>
+  </header>
+
+  @if (!canCount()) {
+    <div class="glass-card table-card fit">
+      <div class="empty-state">
+        <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 11h12v9H6zM8.5 11V8a3.5 3.5 0 0 1 7 0v3" /></svg></span>
+        <p class="empty-title">Yetkiniz yok</p>
+        <p>Sayım girişi için Raf veya Depo sayım yetkisi gerekir.</p>
+        <a class="btn btn-text" routerLink="/stok/sayim">Sayımlara dön</a>
+      </div>
+    </div>
+  } @else {
+    <section class="glass-card sale-add count-add-card" aria-label="Satır ekle">
+      <form (submit)="$event.preventDefault(); addVariant()" novalidate>
+        <div class="add-row count-add">
+          <div class="field">
+            <label for="c-variant">Varyant No</label>
+            <div class="add-input">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M10 4L8 20M16 4l-2 16M4.5 9h16M3.5 15h16" /></svg>
+              <input id="c-variant" type="text" inputmode="numeric" autocomplete="off" autofocus placeholder="Varyant No" [value]="variantText()"
+                (input)="variantText.set($any($event.target).value)" [attr.aria-invalid]="lookupError() ? 'true' : null"
+                [attr.aria-describedby]="lookupError() ? 'c-variant-err' : 'c-variant-hint'" />
+            </div>
+          </div>
+          <div class="field">
+            <span class="label-text" id="c-loc-l">Konum</span>
+            @if (canShelf() && canWarehouse()) {
+              <div class="seg" role="group" aria-labelledby="c-loc-l">
+                <button type="button" [attr.aria-pressed]="location() === 'SHELF_AREA'" (click)="setLocation('SHELF_AREA')">Raf alanı</button>
+                <button type="button" [attr.aria-pressed]="location() === 'WAREHOUSE'" (click)="setLocation('WAREHOUSE')">Depo</button>
+              </div>
+            } @else {
+              <span class="badge-count badge-loc">{{ locationLabel[location()] }}</span>
+            }
+          </div>
+          <button type="submit" class="btn btn-primary btn-add" [disabled]="lookupBusy()">@if (lookupBusy()) { Aranıyor… } @else { Ekle }</button>
+        </div>
+        @if (lookupError()) { <span id="c-variant-err" class="field-error" role="alert">{{ lookupError() }}</span> }
+        @else {
+          <span id="c-variant-hint" class="helper">Enter ile ekle@if (!(canShelf() && canWarehouse())) { . {{ canShelf() ? 'Depo' : 'Raf alanı' }} sayımı için ilgili sayım yetkisi gerekir. }</span>
+        }
+      </form>
+    </section>
+
+    <div class="sr-only" aria-live="polite">{{ announce() }}</div>
+
+    <section class="glass-card table-card fit count-lines-card" aria-label="Sayım satırları">
+      @if (lines().length === 0) {
+        <div class="empty-state">
+          <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M6 5v14M10 5v14M14 5v14M18 5v14M3.5 15.5l17-8" /></svg></span>
+          <p class="empty-title">Henüz satır yok</p>
+          <p>Varyant No yazıp Enter'a basın, sonra gördüğünüz miktarı girin.</p>
+        </div>
+      } @else {
+        <div class="table-wrap">
+          <table class="grid cards count-lines">
+            <caption class="sr-only">Sayım satırları</caption>
+            <colgroup><col /><col class="c-vid" /><col class="c-loc" /><col class="c-qty" /><col class="c-reason" /><col class="c-act" /></colgroup>
+            <thead>
+              <tr>
+                <th scope="col">Ürün</th>
+                <th scope="col" class="num">Varyant No</th>
+                <th scope="col">Konum</th>
+                <th scope="col">Sayılan miktar</th>
+                <th scope="col">Neden</th>
+                <th scope="col" class="act"><span class="sr-only">İşlem</span></th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (l of lines(); track l.id) {
+                <tr [class.err]="qtyError(l) || noteErr(l)">
+                  <td class="c-full"><span class="p-name">{{ l.name }}@if (!l.isActive) { <span class="badge badge-off">Pasif</span> }</span><span class="p-sku">{{ l.sku }}</span></td>
+                  <td class="num" data-l="Varyant No"><span class="code">{{ l.variantId }}</span></td>
+                  <td data-l="Konum"><span class="badge-count badge-loc">{{ locationLabel[l.location] }}</span></td>
+                  <td data-l="Sayılan miktar">
+                    <div class="qty-box">
+                      <input type="text" [attr.inputmode]="l.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" placeholder="0" autocomplete="off" [value]="l.qtyText"
+                        [id]="'q-' + l.id" [attr.aria-label]="'Sayılan miktar: ' + l.name + ', ' + locationLabel[l.location]"
+                        [attr.aria-invalid]="qtyError(l) ? 'true' : null" [attr.aria-describedby]="qtyError(l) ? 'qe-' + l.id : null"
+                        (input)="onQty(l.id, $any($event.target).value)" (keydown.enter)="onQtyEnter($event)" />
+                      <span class="qty-unit" aria-hidden="true">{{ l.unit.code }}</span>
+                    </div>
+                    @if (qtyError(l); as e) { <span class="field-error" [id]="'qe-' + l.id" role="alert"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M12 8v5M12 16.5v.01" /></svg>{{ e }}</span> }
+                  </td>
+                  <td data-l="Neden">
+                    <select [attr.aria-label]="'Neden: ' + l.name + ', ' + locationLabel[l.location]" (change)="onReason(l.id, $any($event.target).value)">
+                      @for (r of reasons; track r) { <option [value]="r" [selected]="l.reason === r">{{ reasonLabel[r] }}</option> }
+                    </select>
+                    @if (!l.noteOpen) { <button type="button" class="btn btn-text btn-sm" (click)="openNote(l.id)">Not ekle</button> }
+                  </td>
+                  <td class="act"><button type="button" class="btn btn-sm btn-icon-sq btn-danger-ghost" [attr.aria-label]="'Satırı kaldır: ' + l.name + ', ' + locationLabel[l.location]" (click)="remove(l.id)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h16M10 7V4h4v3M6 7l1 13h10l1-13M10 11v6M14 11v6" /></svg></button></td>
+                </tr>
+                @if (l.noteOpen) {
+                  <tr class="line-note">
+                    <td colspan="6">
+                      <div class="field">
+                        <label [for]="'n-' + l.id">Not@if (l.reason !== 'OTHER') { <span class="opt"> (isteğe bağlı)</span> }</label>
+                        <textarea [id]="'n-' + l.id" rows="2" [maxLength]="maxNote" [value]="l.note" (input)="onNote(l.id, $any($event.target).value)"
+                          [attr.aria-invalid]="noteErr(l) ? 'true' : null" [attr.aria-describedby]="noteErr(l) ? 'ne-' + l.id : null"></textarea>
+                        <span class="helper count-right">{{ l.note.length }} / {{ maxNote }}</span>
+                        @if (noteErr(l); as e) { <span class="field-error" [id]="'ne-' + l.id" role="alert"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M12 8v5M12 16.5v.01" /></svg>{{ e }}</span> }
+                      </div>
+                    </td>
+                  </tr>
+                }
+              }
+            </tbody>
+          </table>
+        </div>
+      }
+      @if (showInvalid() && invalidCount() > 0) {
+        <div class="alert alert-warn foot-alert"><span>Düzeltilmesi gereken {{ invalidCount() }} satır var.</span><button type="button" class="btn btn-text btn-sm" (click)="firstInvalid()">İlk hataya git</button></div>
+      }
+      @if (submitError(); as e) {
+        <div class="alert alert-error foot-alert" role="alert"><span>{{ e }}</span>@if (pendingLink()) { <a class="btn btn-text btn-sm" routerLink="/stok/sayim" [queryParams]="{ durum: 'SUBMITTED' }">Onay bekleyenleri gör</a> }</div>
+      }
+      <div class="card-foot">
+        <span class="muted">{{ lines().length }} / {{ maxLines }} satır · {{ shelfCount() }} raf alanı · {{ warehouseCount() }} depo</span>
+        <button type="button" class="btn btn-text" [disabled]="lines().length === 0 || submitBusy()" (click)="clear()">Temizle</button>
+        <button type="button" class="btn btn-primary" [attr.aria-disabled]="lines().length === 0 || submitBusy() ? 'true' : null" (click)="submit()">@if (submitBusy()) { Gönderiliyor… } @else { Sayımı gönder }</button>
+      </div>
+    </section>
+  }
+</main>

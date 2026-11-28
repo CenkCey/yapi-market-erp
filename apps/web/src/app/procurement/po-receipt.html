@@ -1,0 +1,133 @@
+<main id="main" class="po-page">
+@switch (state()) {
+  @case ('loading') {
+    <div class="glass-card proc-panel" role="status" aria-busy="true" aria-label="Sipariş yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+  }
+  @case ('notFound') {
+    <div class="glass-card proc-panel"><div class="empty-state"><p class="empty-title">Bu sipariş bulunamadı.</p><a class="btn btn-text" routerLink="/tedarik/siparisler">Siparişlere dön</a></div></div>
+  }
+  @case ('error') {
+    <div class="alert alert-error" role="alert"><span>Sipariş yüklenemedi.</span> <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button></div>
+  }
+  @default {
+    @if (po(); as p) {
+      <section class="glass-card proc-panel po-panel" aria-labelledby="rc-title">
+        <div class="card-head proc-head">
+          <button type="button" class="btn btn-text rc-back" (click)="back()">← Sipariş #{{ p.purchaseOrderId }}</button>
+          <h2 id="rc-title" tabindex="-1">Mal kabul</h2>
+          <p class="proc-sub">{{ p.supplier.name }} <span class="chip-code code">{{ p.supplier.code }}</span> <span class="badge" [class]="status(p.status).cls">{{ status(p.status).label }}</span></p>
+        </div>
+
+        @if (!canReceive()) {
+          <div class="alert alert-info" role="status">Mal kabul için yetkiniz yok. <a [routerLink]="['/tedarik/siparisler', p.purchaseOrderId]">Siparişe dön</a></div>
+        } @else if (!receivable()) {
+          <div class="alert alert-info" role="status">Bu sipariş mal kabule açık değil. <a [routerLink]="['/tedarik/siparisler', p.purchaseOrderId]">Siparişe dön</a></div>
+        } @else if (openLines().length === 0) {
+          <div class="alert alert-info" role="status">Bu siparişte teslim alınacak açık kalem yok. <a [routerLink]="['/tedarik/siparisler', p.purchaseOrderId]">Siparişe dön</a></div>
+        } @else {
+          <div class="alert alert-info"><span>Kabul edilen miktar depoya girer ve 'Yolda' sayımından düşer. Reddedilen miktar stoğa girmez, siparişte açık kalır ve sonra tekrar teslim alınabilir. Bu işlem geri alınamaz.</span></div>
+          <div class="card-body">
+            <div class="table-wrap">
+              <table class="grid cards po-lines">
+                <caption class="sr-only">Teslim alınacak kalemler</caption>
+                <thead><tr><th scope="col">Ürün</th><th scope="col" class="num">Sipariş · teslim · açık</th><th scope="col">Kabul edilen</th><th scope="col">Reddedilen / red nedeni</th><th scope="col" class="num">Sonra açık</th><th scope="col">Dağılım</th></tr></thead>
+                <tbody>
+                  @for (l of openLines(); track l.lineId; let i = $index) {
+                    @let c = checks().get(l.lineId)!;
+                    @let r = rows()[l.lineId] ?? { acc: '', rej: '', reason: '' };
+                    <tr>
+                      <td data-l="Ürün"><b>{{ l.productFamilyName }}</b>
+                        <span class="proc-sub"><span class="chip-code code">{{ l.sku }}</span> <span class="muted">#{{ l.variantId }} · {{ l.unit.name }}</span></span>
+                        @if (changed()[l.lineId]; as m) { <span class="field-error">{{ m }}</span> }
+                      </td>
+                      <td data-l="Sipariş · teslim · açık" class="num rc-qty"><span class="rc-triple"><span>Sipariş <i>{{ fq(l.orderedQuantity) }}</i></span><span>Teslim <i>{{ fq(l.receivedQuantity) }}</i></span><span>Açık <b>{{ fq(l.openQuantity) }}</b></span></span></td>
+                      <td data-l="Kabul edilen" class="rc-in">
+                        <span class="rc-field"><input class="num" data-acc [id]="'acc-' + l.lineId" [value]="r.acc" (input)="set(l.lineId, { acc: $any($event.target).value })" (keydown.enter)="focusNext($event, i)"
+                          [attr.inputmode]="l.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" autocomplete="off" enterkeyhint="next" [attr.aria-label]="'Kabul edilen, ' + l.productFamilyName + ' ' + l.sku"
+                          [attr.aria-invalid]="c.error ? 'true' : null" [attr.aria-describedby]="'err-' + l.lineId" /> <span class="rc-unit">{{ l.unit.name }}</span></span>
+                      </td>
+                      <td data-l="Reddedilen / red nedeni" class="rc-in">
+                        <span class="rc-field"><input class="num" [id]="'rej-' + l.lineId" [value]="r.rej" (input)="set(l.lineId, { rej: $any($event.target).value })" (keydown.enter)="focusNext($event, i)"
+                          [attr.inputmode]="l.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" autocomplete="off" [attr.aria-label]="'Reddedilen, ' + l.productFamilyName + ' ' + l.sku"
+                          [attr.aria-invalid]="c.error ? 'true' : null" [attr.aria-describedby]="'err-' + l.lineId" /> <span class="rc-unit">{{ l.unit.name }}</span></span>
+                        @if (c.rej > zero) {
+                          <input type="text" maxlength="500" [value]="r.reason" (input)="set(l.lineId, { reason: $any($event.target).value })" [attr.aria-label]="'Red nedeni, ' + l.productFamilyName + ' ' + l.sku"
+                            [attr.aria-invalid]="submitted() && c.reasonError ? 'true' : null" [attr.aria-describedby]="'err-' + l.lineId" />
+                        }
+                      </td>
+                      <td data-l="Sonra açık" class="num"><b>{{ after(l.openQuantity, c.acc) }}</b>@if (c.rej > zero) { <span class="helper rc-block">reddedilen dahil</span> }</td>
+                      <td data-l="Dağılım">
+                        @let b = bar(l.openQuantity, c.acc, c.rej);
+                        <span class="line-bar" role="img" [attr.aria-label]="'Açık ' + fq(l.openQuantity) + '. Bu teslimat: kabul ' + fq(r.acc || '0') + ', red ' + fq(r.rej || '0') + '. Sonra açık ' + after(l.openQuantity, c.acc) + ' ' + l.unit.name.toLowerCase() + '.'">
+                          <span class="lb-recv" [style.width.%]="b.acc"></span><span class="lb-rej" [style.width.%]="b.rej"></span>
+                        </span>
+                        <span class="rc-btns"><button type="button" class="btn btn-sm" (click)="full(l.lineId, l.openQuantity)">Tamamı</button>
+                        <button type="button" class="btn btn-sm" (click)="clear(l.lineId)">Sıfırla</button></span>
+                      </td>
+                    </tr>
+                    <tr class="sr-row"><td colspan="6"><span [id]="'err-' + l.lineId" class="field-error" [attr.role]="submitted() ? 'alert' : null">{{ c.error ?? (submitted() ? c.reasonError : null) ?? '' }}</span></td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+            <div class="field">
+              <label for="rc-note">Not (isteğe bağlı)</label>
+              <textarea id="rc-note" rows="2" [maxLength]="noteMax" [value]="note()" (input)="note.set($any($event.target).value)" aria-describedby="rc-note-help"></textarea>
+              <span id="rc-note-help" class="helper">Örn. irsaliye no. Not yalnızca kayda yazılır, sonra bu ekranda gösterilemez. ({{ note().length }} / {{ noteMax }})</span>
+            </div>
+          </div>
+          <div class="po-actions rc-dock glass-card">
+            <span>Kabul edilecek: {{ acceptedCount() }} kalem · Reddedilecek: {{ rejectedCount() }} kalem</span>
+            <span id="rc-hint" class="muted" role="status">@if (errorCount() > 0) { <button type="button" class="btn btn-text" (click)="focusFirstError()">{{ errorCount() }} satırda hata var</button> } @else { {{ dockHint() }} }</span>
+            <button type="button" class="btn" (click)="back()">Vazgeç</button>
+            <button type="button" class="btn btn-primary" [attr.aria-disabled]="blocked() ? 'true' : null" aria-describedby="rc-hint" (click)="openConfirm()">Kabulü onayla</button>
+          </div>
+        }
+      </section>
+
+      @if (confirmOpen()) {
+        <div class="modal-scrim">
+          <div class="modal modal-md" role="dialog" aria-modal="true" aria-labelledby="rc-confirm-title" appModal [busy]="saving()" [attr.aria-busy]="saving()" (dismissed)="confirmOpen.set(false)">
+            <div class="modal-head"><h2 id="rc-confirm-title">Mal kabul onaylansın mı?</h2></div>
+            <p class="muted">{{ p.supplier.name }} · Sipariş #{{ p.purchaseOrderId }}</p>
+            @if (failure(); as f) {
+              <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>
+                @if (f.sameKey) { <button type="button" class="btn btn-text" (click)="confirm()">Tekrar dene</button> }
+                @if (f.tag === 'stale' || f.tag === 'invalidState') { <button type="button" class="btn btn-primary" (click)="reload()">Güncel siparişi yükle</button> }
+                @if (f.tag === 'exceeds' || f.tag === 'fraction' || f.tag === 'validation') { <button type="button" class="btn btn-text" (click)="confirmOpen.set(false)">Düzenle</button> }
+              </div>
+            }
+            <div class="rc-sum" role="list">
+              @for (s of summary(); track s.l.lineId) {
+                <div class="rc-sum-row" role="listitem"><span class="rc-sum-name">{{ s.line.productFamilyName }} <span class="chip-code code">{{ s.line.sku }}</span></span>
+                  <span class="badge badge-ok">Kabul {{ fq(s.l.acceptedQuantity) }}</span>
+                  @if (s.l.rejectReason) { <span class="badge badge-danger" [title]="s.l.rejectReason">Red {{ fq(s.l.rejectedQuantity) }}: {{ s.l.rejectReason }}</span> } @else { <span></span> }
+                  <span class="muted">Sonra açık {{ after(s.line.openQuantity, toM(s.l.acceptedQuantity)) }}</span></div>
+              }
+            </div>
+            @if (note().trim()) { <p class="muted">Not: {{ note().trim() }}</p> }
+            <p class="po-outcome">{{ outcome() }}</p>
+            <div class="alert alert-info"><span>Kabul edilen miktarlar depoya girer (depo stoğu artar), 'Yolda' azalır. Bu işlem geri alınamaz. Stoğu düzeltmek için ayrı bir stok işlemi gerekir.@if (rejectedCount() > 0) { Reddedilen miktarlar stoğa girmez ve siparişte açık kalır. }</span></div>
+            <div class="modal-acts">
+              <button type="button" class="btn" data-autofocus [disabled]="saving()" (click)="confirmOpen.set(false)">Geri dön</button>
+              <button type="button" class="btn btn-primary" [class.is-busy]="saving()" [disabled]="saving() || receivedStale() || failure()?.tag === 'keyReused'" (click)="confirm()">{{ saving() ? 'Kaydediliyor…' : 'Mal kabulü kaydet' }}</button>
+            </div>
+          </div>
+        </div>
+      }
+      @if (leaveAsk()) {
+        <div class="modal-scrim">
+          <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="rc-leave-title" appModal (dismissed)="leaveAsk.set(false)">
+            <div class="modal-head"><h2 id="rc-leave-title">Girilen miktarlar atılsın mı?</h2></div>
+            <p class="muted">Kayıt henüz yapılmadı.</p>
+            <div class="modal-acts">
+              <button type="button" class="btn btn-primary" data-autofocus (click)="leaveAsk.set(false)">Düzenlemeye dön</button>
+              <button type="button" class="btn btn-danger" (click)="leave()">Atıl</button>
+            </div>
+          </div>
+        </div>
+      }
+    }
+  }
+}
+</main>

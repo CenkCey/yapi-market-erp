@@ -1,0 +1,113 @@
+<main id="main">
+  <header class="page-head page-head-row">
+    <div>
+      <h1>Açılış stoğu</h1>
+      <p class="page-sub">@if (state() === 'ready' || state() === 'empty') { {{ totalCount() }} belge · yalnızca Yönetici oluşturur ve kesinleştirir }</p>
+    </div>
+    @if (canPost()) {
+      <a class="btn btn-primary" routerLink="/stok/acilis/yeni">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Yeni açılış belgesi
+      </a>
+    }
+  </header>
+
+  <div class="intro glass-card">
+    <svg class="ico ico-lg" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 11v6M12 7.5v.5" /></svg>
+    <div>
+      <b>Açılış stoğu nedir?</b>
+      <p>Sistemi kullanmaya başlarken raf alanı ve depodaki mevcut miktarları bir kez girersiniz. Her varyant için raf ve depo ayrı ayrı yalnızca bir kez açılabilir. Taslak stoğu değiştirmez; kesinleştirdiğinizde miktarlar stok defterine yazılır ve geri alınamaz.</p>
+    </div>
+  </div>
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="filter-pill" [class.is-set]="status() !== 'all'">
+      <label for="f-status">Durum</label>
+      <select id="f-status" (change)="onStatus($any($event.target).value)">
+        <option value="all" [selected]="status() === 'all'">Tümü</option>
+        <option value="DRAFT" [selected]="status() === 'DRAFT'">Taslak</option>
+        <option value="POSTED" [selected]="status() === 'POSTED'">Kesinleşti</option>
+        <option value="CANCELLED" [selected]="status() === 'CANCELLED'">İptal edildi</option>
+      </select>
+    </div>
+    @if (status() !== 'all') {
+      <button type="button" class="btn filter-reset" (click)="resetFilters()">Filtreleri temizle</button>
+    }
+  </section>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card">
+        <div class="skeleton" role="status" aria-label="Belgeler yükleniyor">
+          @for (n of skeletonRows; track n) {
+            <div class="skeleton-row" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+          }
+        </div>
+      </div>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Açılış belgelerini görüntüleme izniniz bulunmuyor.
+        } @else {
+          <span><strong>Açılış belgeleri yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="load()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @case ('empty') {
+      <div class="glass-card state-card">
+        <p class="state-title">
+          @if (status() !== 'all') { Bu filtreyle eşleşen belge yok } @else { Henüz açılış belgesi yok. }
+        </p>
+        @if (status() !== 'all') {
+          <button type="button" class="btn" (click)="resetFilters()">Filtreleri temizle</button>
+        } @else if (canPost()) {
+          <a class="btn btn-primary" routerLink="/stok/acilis/yeni">Yeni açılış belgesi</a>
+        }
+      </div>
+    }
+    @default {
+      <div class="glass-card table-card">
+        <div class="table-wrap">
+          <table class="grid cards">
+            <caption class="sr-only">Açılış belgeleri</caption>
+            <thead>
+              <tr>
+                <th scope="col" [attr.aria-sort]="ariaSort('openingBalanceId')"><button type="button" class="th-sort" (click)="onSortColumn('openingBalanceId')">Belge</button></th>
+                <th scope="col" [attr.aria-sort]="ariaSort('status')"><button type="button" class="th-sort" (click)="onSortColumn('status')">Durum</button></th>
+                <th scope="col" class="num">Satır</th>
+                <th scope="col">Oluşturan</th>
+                <th scope="col" [attr.aria-sort]="ariaSort('createdAt')"><button type="button" class="th-sort" (click)="onSortColumn('createdAt')">Oluşturma</button></th>
+                <th scope="col">Kesinleşme</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (d of items(); track d.openingBalanceId) {
+                <tr>
+                  <td class="c-full"><a class="doc-link" [routerLink]="['/stok/acilis', d.openingBalanceId]">Açılış #{{ d.openingBalanceId }}</a></td>
+                  <td data-l="Durum"><app-opening-status [status]="d.status" /></td>
+                  <td class="num q" data-l="Satır">{{ d.lineCount }}</td>
+                  <td data-l="Oluşturan">{{ d.createdBy.displayName }}</td>
+                  <td class="cell-muted" data-l="Oluşturma">{{ formatDateTime(d.createdAt) }}</td>
+                  @if (d.postedAt) {
+                    <td class="cell-muted" data-l="Kesinleşme">{{ formatDateTime(d.postedAt) }}</td>
+                  } @else {
+                    <td class="cell-muted hide-sm"><span aria-hidden="true">–</span><span class="sr-only">Kesinleşmedi</span></td>
+                  }
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <nav class="pager" aria-label="Sayfalama">
+          <span class="muted pager-count" role="status">{{ rangeText() }}</span>
+          <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+          <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+          <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+        </nav>
+      </div>
+    }
+  }
+</main>

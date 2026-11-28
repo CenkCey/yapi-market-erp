@@ -1,0 +1,6 @@
+<Project Sdk="Microsoft.NET.Sdk">
+  <ItemGroup>
+    <!-- Lets the unit tests assign database-generated ids (internal setters) without reflection. -->
+    <InternalsVisibleTo Include="YapiMarket.UnitTests" />
+  </ItemGroup>
+</Project>

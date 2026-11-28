@@ -1,0 +1,134 @@
+<header class="hdr">
+  <a class="bk" routerLink="/sayim" aria-label="Geri: Sayım"><svg icon="back"></svg><span>Sayım</span></a>
+  <h1>Yeni sayım</h1>
+  @if (unknown() && !discardAsk()) {
+    <button type="button" class="hact danger" [disabled]="busy()" (click)="discardAsk.set(true)">Vazgeç…</button>
+  }
+</header>
+<ion-content>
+  <main class="screen">
+    @if (notice(); as n) {
+      <p [class]="'banner ' + n.cls" [attr.role]="n.cls === 'banner-error' ? 'alert' : 'status'">{{ n.text }}</p>
+    }
+    @if (result(); as r) {
+      <section class="res" role="status" aria-label="Sonuç">
+        <div class="ring info"><svg icon="clock"></svg></div>
+        <h2 #resultTitle tabindex="-1" class="s24 b">Sayım gönderildi</h2>
+        <p class="s17 muted">{{ countStatusText(r.status) }} · Sayım {{ r.stockCountId }}</p>
+      </section>
+      @for (l of r.lines; track l.lineId) {
+        @let fr = l.unit.allowsFractionalQuantity;
+        <dl class="card details">
+          <dt>Ürün</dt><dd>{{ l.productFamilyName }} · SKU: {{ l.sku }}</dd>
+          <dt>Yer</dt><dd><span class="loc" [class.shelf]="l.location === 'SHELF_AREA'" [class.wh]="l.location !== 'SHELF_AREA'">{{ placeText(l.location) }}</span></dd>
+          <dt>Sistemde</dt><dd class="mono">{{ formatQty(l.systemQuantity, fr) }} {{ l.unit.name }}</dd>
+          <dt>Sayılan</dt><dd class="mono">{{ formatQty(l.countedQuantity, fr) }} {{ l.unit.name }}</dd>
+          <dt>Fark</dt><dd class="mono">{{ deltaText(l.countedQuantity, l.systemQuantity) ?? '0' }}</dd>
+        </dl>
+      }
+      <p class="s13 muted">Sayım stoğu değiştirmez. Fark, yönetici onayından sonra işlenir. Sistem miktarı gönderim anında okunur; gördüğünüzden farklı olabilir.</p>
+    } @else if (unknown(); as u) {
+      <p class="banner banner-warn" role="status"><svg icon="clock"></svg><span>Sonucu bilinmiyor: Varyant {{ u.line.variantId }} ({{ u.sku }}), sayılan {{ formatQty(u.line.countedQuantity, true) }} gönderildi ama yanıt alınamadı. Form kilitli.</span></p>
+      <div class="ro lock" role="group" aria-label="Gönderilen sayım, kilitli">
+        <div class="ro-top"><span>{{ placeText(u.line.location) }} · No {{ u.line.variantId }}</span><span class="st2"><svg icon="lock"></svg>Kilitli</span></div>
+        <div class="ro-val"><span class="ro-lock">{{ formatQty(u.line.countedQuantity, true) }}</span></div>
+      </div>
+      <p class="s17 muted">"Tekrar dene" aynı işlemi güvenle yineler; iki kez kaydedilmez.</p>
+      @if (discardAsk()) {
+        <p class="banner banner-warn" role="status"><svg icon="warn"></svg><span>Vazgeçerseniz bu işlemin kaydı silinir; sunucuda uygulanmış olsa bile burada görünmez. Emin misiniz?</span></p>
+        <div class="row2">
+          <button type="button" class="btn2 danger" [disabled]="busy()" (click)="discard()">Evet, vazgeç</button>
+          <button type="button" class="btn2" [disabled]="busy()" (click)="discardAsk.set(false)">Geri</button>
+        </div>
+      }
+    } @else if (!canWrite()) {
+      <p class="banner banner-info" role="status"><svg icon="lock"></svg><span>Sayım yapma yetkiniz yok.</span></p>
+    } @else if (variant(); as v) {
+      <div class="card row2" style="align-items: center; flex-wrap: nowrap">
+        <div style="flex: 1; min-width: 0">
+          <p class="loc" [class.shelf]="location() === 'SHELF_AREA'" [class.wh]="location() !== 'SHELF_AREA'"><svg [icon]="location() === 'SHELF_AREA' ? 'shelf' : 'wh'"></svg>{{ placeText(location()) }}</p>
+          <h2 class="s24 b">{{ v.productFamily.name }}</h2>
+          <p class="s17 muted">SKU: <span class="mono">{{ v.sku }}</span> · No <span class="mono">{{ v.variantId }}</span></p>
+        </div>
+        <button type="button" class="txtbtn" style="flex: none" [disabled]="busy()" (click)="change()">Değiştir</button>
+      </div>
+      <p class="lbl" id="reason-lbl">Sebep</p>
+      <div class="chips scroll" role="group" aria-labelledby="reason-lbl">
+        @for (r of reasons; track r.code) {
+          <button type="button" class="chip" [attr.aria-pressed]="reason() === r.code" [disabled]="busy()" (click)="setReason(r.code)">@if (reason() === r.code) {<svg icon="check"></svg>}{{ r.label }}</button>
+        }
+      </div>
+      @if (!noteShown()) {
+        <button type="button" class="txtbtn note-toggle" [attr.aria-expanded]="noteShown()" aria-controls="note" [disabled]="busy()" (click)="noteOpen.set(true)">Not ekle</button>
+      } @else {
+      <div>
+        <label class="lbl" for="note">Not{{ reason() === 'OTHER' ? ' (zorunlu)' : '' }}</label>
+        <textarea class="inp-text" id="note" [value]="noteDraft()" (input)="on(noteDraft, $any($event.target).value)" [disabled]="busy()" [attr.maxlength]="noteMax + 50"
+          [attr.aria-invalid]="noteError() ? 'true' : null" [attr.aria-describedby]="noteError() ? 'note-err' : null"></textarea>
+        @if (noteError(); as ne) { <p id="note-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ ne }}</span></p> }
+      </div>
+      }
+    } @else {
+      <p class="lbl">Sayım yeri</p>
+      <div class="opt2" role="group" aria-label="Yer">
+        @if (canCount('SHELF_AREA')) {
+          <button type="button" class="opt" id="loc-shelf" [attr.aria-pressed]="location() === 'SHELF_AREA'" [disabled]="busy()" (click)="setLocation('SHELF_AREA')">
+            <span class="ck">@if (location() === 'SHELF_AREA') {<svg icon="check"></svg>}</span><span class="loc shelf"><svg icon="shelf"></svg></span>Raf alanı<span class="lt">Satış rafı</span>
+          </button>
+        }
+        @if (canCount('WAREHOUSE')) {
+          <button type="button" class="opt" id="loc-wh" [attr.aria-pressed]="location() === 'WAREHOUSE'" [disabled]="busy()" (click)="setLocation('WAREHOUSE')">
+            <span class="ck">@if (location() === 'WAREHOUSE') {<svg icon="check"></svg>}</span><span class="loc wh"><svg icon="wh"></svg></span>Depo<span class="lt">Arka depo</span>
+          </button>
+        }
+      </div>
+      <p class="banner banner-info"><svg icon="info"></svg><span>Sayım stoğu değiştirmez. Fark, yönetici onayından sonra işlenir.</span></p>
+    }
+  </main>
+</ion-content>
+
+@if (result()) {
+  <div class="foot">
+    <button type="button" class="act" (click)="nextCount()"><span>Sıradaki ürünü say</span><svg icon="arrow"></svg></button>
+    <a class="btn2" routerLink="/sayim">Sayım listesi</a>
+  </div>
+} @else if (unknown()) {
+  <div class="foot">
+    <button type="button" class="btn2" [disabled]="busy()" (click)="checkStatus()"><svg icon="eye"></svg>Durumu kontrol et</button>
+    <button type="button" class="act" [disabled]="busy() || offline()" (click)="resend()"><span>{{ busy() ? 'Gönderiliyor…' : 'Tekrar dene' }}</span><svg icon="refresh"></svg></button>
+  </div>
+} @else if (canWrite()) {
+  @if (variant(); as v) {
+    <div class="foot" role="group" aria-label="Sayılan miktar">
+      <div class="ro" [class.err]="fieldError()">
+        <div class="ro-top">
+          <label for="qty">Sayılan</label>
+          <span id="sys" [attr.title]="readAt()!.toLocaleTimeString('tr-TR', { hour: '2-digit', minute: '2-digit', hour12: false }) + ' itibarıyla'">Sistemde <b class="mono">{{ formatQty(systemQty()!, v.unit.allowsFractionalQuantity) }}</b> {{ v.unit.name }}</span>
+          @if (diff(); as d) { <span class="st2 warn" aria-live="polite"><svg icon="diff"></svg>Fark {{ d }}</span> }
+        </div>
+        <div class="ro-val">
+          <input class="ro-in" id="qty" inputmode="none" autocomplete="off" placeholder="—" [value]="qtyDraft()" (input)="on(qtyDraft, $any($event.target).value)" [disabled]="busy()"
+            (keydown.enter)="submit()" [attr.aria-invalid]="fieldError() ? 'true' : null" [attr.aria-describedby]="'qty-unit' + (fieldError() ? ' qty-err' : '')" />
+          <span class="u" id="qty-unit">{{ v.unit.name }}</span>
+        </div>
+        @if (fieldError(); as fe) { <p id="qty-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ fe }}</span></p> }
+      </div>
+      <app-keypad [value]="qtyDraft()" [fraction]="v.unit.allowsFractionalQuantity" [maxLength]="13" [disabled]="busy()" (valueChange)="on(qtyDraft, $event)"
+        [actionLabel]="busy() ? 'Gönderiliyor…' : 'Sayımı gönder'" [actionValue]="busy() ? null : qtyDraft() || null" actionIcon="arrow"
+        [actionDisabled]="busy() || !valid() || offline()" (action)="submit()" />
+    </div>
+  } @else {
+    <div class="foot" role="group" aria-label="Ürün">
+      <div class="ro" [class.err]="lookupError()">
+        <div class="ro-top"><label for="vid">Varyant No</label></div>
+        <div class="ro-val">
+          <input class="ro-in" id="vid" inputmode="none" autocomplete="off" placeholder="—" [value]="idDraft()" (input)="on(idDraft, $any($event.target).value)" [disabled]="busy()"
+            (keydown.enter)="lookup()" [attr.aria-invalid]="lookupError() ? 'true' : null" [attr.aria-describedby]="lookupError() ? 'vid-err' : null" />
+        </div>
+        @if (lookupError(); as e) { <p id="vid-err" class="msg" role="alert"><svg icon="warn"></svg><span>{{ e.message }}</span></p> }
+      </div>
+      <app-keypad [value]="idDraft()" [maxLength]="10" [disabled]="busy()" (valueChange)="on(idDraft, $event)"
+        [actionLabel]="busy() ? 'Getiriliyor…' : 'Getir'" [actionDisabled]="busy()" (action)="lookup()" />
+    </div>
+  }
+}

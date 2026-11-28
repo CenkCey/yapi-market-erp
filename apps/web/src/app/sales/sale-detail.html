@@ -1,0 +1,91 @@
+<main id="main">
+  @switch (state()) {
+    @case ('loading') { <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Satış yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div> }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'notFound') { <strong>Satış bulunamadı.</strong> } @else {
+          <span><strong>Satış yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated' && failure()?.kind !== 'forbidden') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+        }
+        <a class="btn btn-text" routerLink="/satis">Satışlara dön</a>
+      </div>
+    }
+    @default {
+      @if (sale(); as s) {
+        <a class="back-link" routerLink="/satis"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Satışlar</a>
+        <header class="page-head">
+          <h1>Satış #{{ s.saleId }} <app-sale-status [status]="s.status" /></h1>
+          @if (canCancel()) { <div class="head-actions"><button type="button" class="btn btn-danger-ghost bordered" (click)="openDialog()">Satışı iptal et</button></div> }
+          <p class="page-sub">Oluşturan {{ s.createdBy.displayName }} · {{ formatDateTime(s.createdAt) }}</p>
+        </header>
+
+        @if (justCreated()) {
+          <div class="alert alert-ok" role="status">Satış #{{ s.saleId }} kaydedildi, raf stoğu düştü.</div>
+        }
+
+        @if (s.status === 'CANCELLED') {
+          <div class="alert alert-warn" role="status">
+            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l10 18H2zM12 10v5M12 18.5v.01" /></svg>
+            <div class="alert-body">
+              <b>Satış iptal edildi</b>
+              <span>{{ s.cancelReason }}</span>
+              <span class="alert-meta">{{ s.cancelledBy?.displayName }} · {{ formatDateTime(s.cancelledAt) }}</span>
+            </div>
+          </div>
+        }
+
+        <div class="glass-card table-card fit">
+          <div class="table-wrap">
+            <table class="grid cards">
+              <caption class="sr-only">Satış satırları</caption>
+              <thead>
+                <tr>
+                  <th scope="col">Ürün</th>
+                  <th scope="col">Varyant No</th>
+                  <th scope="col" class="num">Miktar</th>
+                  <th scope="col" class="num">Birim fiyat</th>
+                  <th scope="col" class="num">Tutar</th>
+                </tr>
+              </thead>
+              <tbody>
+                @for (l of s.lines; track l.lineId) {
+                  <tr>
+                    <td class="c-full"><span class="p-name">{{ l.productFamilyName }}</span><span class="p-sku">{{ l.sku }}</span></td>
+                    <td data-l="Varyant No"><a class="code var-link" [routerLink]="['/urunler', l.variantId]" [attr.aria-label]="'Varyant ' + l.variantId">{{ l.variantId }}</a></td>
+                    <td class="num" data-l="Miktar">{{ formatQuantity(l.quantity) }} {{ l.unit.code }}</td>
+                    <td class="num" data-l="Birim fiyat">{{ formatTry(l.unitPrice) }}</td>
+                    <td class="num" data-l="Tutar">{{ lineTotal(l.unitPrice, l.quantity) }}</td>
+                  </tr>
+                }
+              </tbody>
+            </table>
+          </div>
+          <div class="card-foot total-foot"><span class="muted">Toplam</span><b>{{ total() }}</b></div>
+        </div>
+
+
+        @if (dialogOpen()) {
+          <div class="modal-scrim">
+            <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="c-title" appModal [busy]="busy()" (dismissed)="dialogOpen.set(false)">
+              <div class="modal-head">
+                <h2 id="c-title">Satış #{{ s.saleId }} iptal edilsin mi?</h2>
+                <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy()" (click)="dialogOpen.set(false)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+              </div>
+              <p>Tüm satır stokları rafa geri döner. Geri alınamaz.</p>
+              <div class="field">
+                <label for="c-reason">İptal nedeni</label>
+                <textarea id="c-reason" rows="3" [maxLength]="maxReason" data-autofocus [value]="reason()" (input)="onReason($any($event.target).value)"></textarea>
+                <span class="helper count-right">{{ reason().length }} / {{ maxReason }}</span>
+              </div>
+              @if (dialogError()) { <div class="alert alert-error" role="alert">{{ dialogError() }}</div> }
+              <div class="modal-acts">
+                <button type="button" class="btn" [disabled]="busy()" (click)="dialogOpen.set(false)">Vazgeç</button>
+                <button type="button" class="btn btn-danger" [attr.aria-disabled]="reasonValid() && !busy() ? null : 'true'" (click)="confirmCancel()">@if (busy()) { İptal ediliyor… } @else { İptal et }</button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+    }
+  }
+</main>

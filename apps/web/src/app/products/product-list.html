@@ -1,0 +1,143 @@
+<main id="main">
+  <header class="page-head page-head-row">
+    <div>
+      <h1>Ürünler</h1>
+      <p class="page-sub">@if (state() === 'ready') { {{ rangeText() }} }</p>
+    </div>
+    @if (canManage()) {
+      <a class="btn btn-primary" routerLink="/urunler/aile/yeni">Yeni ürün ailesi</a>
+    }
+  </header>
+
+  <section class="filters" aria-label="Filtreler">
+    <div class="filter-pill" [class.is-set]="categoryId() !== undefined">
+      <label for="f-category">Kategori</label>
+      <select id="f-category" (change)="onCategory($any($event.target).value)">
+        <option value="" [selected]="categoryId() === undefined">Tümü</option>
+        @if (categoryMissing()) {
+          <option [value]="categoryId()" selected>Kategori #{{ categoryId() }}</option>
+        }
+        @for (c of categories(); track c.categoryId) {
+          <option [value]="c.categoryId" [selected]="categoryId() === c.categoryId">{{ c.name }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter-pill" [class.is-set]="brandId() !== undefined">
+      <label for="f-brand">Marka</label>
+      <select id="f-brand" (change)="onBrand($any($event.target).value)">
+        <option value="" [selected]="brandId() === undefined">Tümü</option>
+        @if (brandMissing()) {
+          <option [value]="brandId()" selected>Marka #{{ brandId() }}</option>
+        }
+        @for (b of brands(); track b.brandId) {
+          <option [value]="b.brandId" [selected]="brandId() === b.brandId">{{ b.name }}</option>
+        }
+      </select>
+    </div>
+    <div class="filter-pill" [class.is-set]="activeFilter() !== 'all'">
+      <label for="f-active">Durum</label>
+      <select id="f-active" (change)="onActive($any($event.target).value)">
+        <option value="all" [selected]="activeFilter() === 'all'">Hepsi</option>
+        <option value="active" [selected]="activeFilter() === 'active'">Aktif</option>
+        <option value="inactive" [selected]="activeFilter() === 'inactive'">Pasif</option>
+      </select>
+    </div>
+    <div class="filter-pill">
+      <label for="f-sort">Sıralama</label>
+      <select id="f-sort" (change)="onSort($any($event.target).value)">
+        @for (o of sortOptions; track o.value) {
+          <option [value]="o.value" [selected]="sort() === o.value">{{ o.label }}</option>
+        }
+      </select>
+    </div>
+    @if (hasFilters) {
+      <button type="button" class="btn filter-reset" (click)="resetFilters()">Filtreleri temizle</button>
+    }
+  </section>
+  @if (optionsFailed()) {
+    <p class="muted">Kategori ve marka seçenekleri yüklenemedi; filtreler sınırlı.</p>
+  }
+  @if (optionsTruncated()) {
+    <p class="muted">Kategori ve marka listeleri çok uzun; tümü gösterilemiyor. Filtre seçenekleri eksik olabilir.</p>
+  }
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="state" role="status" aria-live="polite">Ürünler yükleniyor…</p>
+    }
+    @case ('error') {
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Ürün kataloğunu görüntüleme izniniz bulunmuyor.
+        } @else {
+          {{ failure()?.message }}
+          @if (failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="load()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @case ('empty') {
+      <p class="state">
+        @if (hasFilters) {
+          Seçili filtrelere uyan ürün yok.
+        } @else {
+          Henüz ürün kaydı yok.
+        }
+      </p>
+    }
+    @default {
+      <div class="glass-card table-card">
+        <div class="table-wrap">
+          <table class="grid cards">
+            <caption class="sr-only">Ürün varyantları</caption>
+            <thead>
+              <tr>
+                <th scope="col">Ürün</th>
+                <th scope="col" class="num">Varyant No</th>
+                <th scope="col">Marka</th>
+                <th scope="col">Kategori</th>
+                <th scope="col">Birim</th>
+                <th scope="col" class="num">Fiyat</th>
+                <th scope="col">Durum</th>
+              </tr>
+            </thead>
+            <tbody>
+              @for (v of items(); track v.variantId) {
+                <tr class="row-link" (click)="onRowClick($event, v.variantId)">
+                  <td class="c-full">
+                    <a class="product-link" [routerLink]="['/urunler', v.variantId]"><span class="p-name">{{ v.productFamily.name }}</span>{{ ' ' }}<span class="p-sku">{{ v.sku }}</span></a>
+                  </td>
+                  <td class="num cell-muted" data-l="No">{{ v.variantId }}</td>
+                  <td data-l="Marka">{{ v.productFamily.brand?.name ?? '-' }}</td>
+                  <td data-l="Kategori">{{ v.productFamily.category.name }}</td>
+                  <td class="cell-muted" data-l="Birim">{{ v.unit.name }}</td>
+                  <td class="num cell-price" data-l="Fiyat">{{ formatTry(v.salesPrice) }}</td>
+                  <td>
+                    @if (v.isActive) {
+                      <span class="badge badge-ok">Aktif</span>
+                    } @else {
+                      <span class="badge badge-off">Pasif</span>
+                    }
+                  </td>
+                </tr>
+              }
+            </tbody>
+          </table>
+        </div>
+        <nav class="pager" aria-label="Sayfalama">
+          <span class="muted pager-count" role="status">{{ rangeText() }}</span>
+          <label for="f-size" class="sr-only">Sayfa boyutu</label>
+          <select id="f-size" (change)="onPageSize($any($event.target).value)">
+            @for (s of pageSizes; track s) {
+              <option [value]="s" [selected]="pageSize() === s">{{ s }} / sayfa</option>
+            }
+          </select>
+          <button type="button" class="btn" [disabled]="page() <= 1" (click)="goToPage(page() - 1)">Önceki</button>
+          <span>Sayfa {{ page() }} / {{ totalPages() }}</span>
+          <button type="button" class="btn" [disabled]="page() >= totalPages()" (click)="goToPage(page() + 1)">Sonraki</button>
+        </nav>
+      </div>
+    }
+  }
+</main>

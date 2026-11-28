@@ -1,0 +1,80 @@
+<section class="page">
+  <div class="page-head">
+    <div>
+      <h1 tabindex="-1">Talepler</h1>
+      <p class="muted">Müşteri destek talepleri, en son hareket en üstte.</p>
+    </div>
+    <button type="button" class="btn btn-secondary" (click)="loadFirst()">Yenile</button>
+  </div>
+
+  <div class="filters" role="group" aria-label="Durum filtresi">
+    @for (f of filters; track f.label) {
+      <button type="button" class="filter-pill" [attr.aria-pressed]="status() === f.value" (click)="setFilter(f.value)">
+        {{ f.label }}
+      </button>
+    }
+  </div>
+
+  <div class="sr-only" role="status" aria-live="polite">{{ announce() }}</div>
+  @if (note()) { <p class="muted small">{{ note() }}</p> }
+
+  @if (error(); as e) {
+    <div class="alert alert-error" role="alert">
+      Talepler yüklenemedi. Tekrar deneyin.
+      <button type="button" class="btn btn-secondary" (click)="nextCursor() && items().length ? loadMore() : loadFirst()">Tekrar dene</button>
+      @if (e.trace) { <span class="muted">Kod: {{ e.trace }}</span> }
+    </div>
+  }
+
+  @if (loading()) {
+    <div aria-busy="true" aria-label="Yükleniyor">
+      @for (n of [1, 2, 3, 4, 5, 6]; track n) { <div class="skeleton"></div> }
+    </div>
+  } @else if (items().length === 0 && !error()) {
+    <div class="empty-state">
+      @if (status() === null) {
+        <p><strong>Henüz destek talebi yok.</strong></p>
+        <p class="muted">Mağaza kullanıcıları talep gönderdiğinde burada görünür.</p>
+      } @else {
+        <p><strong>Bu durumda talep yok.</strong></p>
+        <button type="button" class="btn btn-secondary" (click)="setFilter(null)">Filtreyi temizle</button>
+      }
+    </div>
+  } @else if (items().length) {
+    <table class="grid" aria-label="Destek talepleri">
+      <thead>
+        <tr>
+          <th scope="col">No</th><th scope="col">Konu</th><th scope="col">Durum</th><th scope="col">Sıra</th>
+          <th scope="col">Öncelik</th><th scope="col">Yaş</th><th scope="col">Son hareket</th>
+        </tr>
+      </thead>
+      <tbody>
+        @for (r of items(); track r.supportRequestId) {
+          <tr [class.mine]="c.ball(r.status) === 'Destek'">
+            <td data-label="No" class="num mono">#{{ r.number }}</td>
+            <td data-label="Konu" class="subject">
+              <a class="title" [routerLink]="['/talepler', r.supportRequestId]" [attr.title]="r.title">{{ r.title }}</a>
+              <span class="muted small">{{ c.categoryLabel(r.category) }} · {{ r.requesterDisplayName }}@if (r.requesterRoles.length) { · {{ r.requesterRoles.join(', ') }} }</span>
+            </td>
+            <td data-label="Durum">
+              <span [class]="'badge badge-' + (c.STATUS_TONE[r.status] ?? 'neutral')"><span aria-hidden="true">{{ c.STATUS_ICON[r.status] ?? '•' }}</span> {{ c.statusLabel(r.status) }}</span>
+            </td>
+            <td data-label="Sıra" class="ball">{{ c.ball(r.status) ?? '–' }}</td>
+            <td data-label="Öncelik" [class]="'prio prio-' + r.priority.toLowerCase()"><span aria-hidden="true">{{ c.PRIORITY_GLYPH[r.priority] ?? '' }} </span>{{ c.priorityLabel(r.priority) }}</td>
+            <td data-label="Yaş" class="age"><time [attr.datetime]="r.createdAt" [attr.title]="c.fmtDateTime(r.createdAt)">{{ c.relative(r.createdAt) }}</time></td>
+            <td data-label="Son hareket" class="age"><time [attr.datetime]="r.updatedAt" [attr.title]="c.fmtDateTime(r.updatedAt)">{{ c.relative(r.updatedAt) }}</time></td>
+          </tr>
+        }
+      </tbody>
+    </table>
+    <div class="pager">
+      <span class="muted small">Yüklenen: {{ items().length }}</span>
+      @if (nextCursor()) {
+        <button type="button" class="btn btn-secondary" [attr.aria-disabled]="loadingMore()" (click)="loadMore()">{{ loadingMore() ? 'Yükleniyor…' : 'Daha eski talepler' }}</button>
+      } @else {
+        <span class="muted small">Listenin sonu.</span>
+      }
+    </div>
+    @if (pollFailures() >= 3) { <p class="muted small">Güncellemeler alınamıyor, yeniden deneniyor.</p> }
+  }
+</section>

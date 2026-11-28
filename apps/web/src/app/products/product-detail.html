@@ -1,0 +1,135 @@
+<main id="main">
+  <a class="back-link" routerLink="/urunler" [queryParams]="listQuery"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Ürünler</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <p class="state" role="status" aria-live="polite">Ürün yükleniyor…</p>
+    }
+    @case ('invalid') {
+      <h1>Geçersiz Varyant No</h1>
+      <div class="alert alert-error" role="alert">Geçersiz Varyant No. Yalnızca rakam, 1 ile 2147483647 arası olmalı.</div>
+    }
+    @case ('error') {
+      <h1>{{ failure()?.kind === 'notFound' ? 'Ürün bulunamadı' : 'Ürün yüklenemedi' }}</h1>
+      <div class="alert alert-error" role="alert">
+        @if (failure()?.kind === 'notFound') {
+          <strong>Ürün bulunamadı.</strong> Bu Varyant No ile kayıtlı bir varyant yok.
+        } @else if (failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Bu ürünü görüntüleme izniniz bulunmuyor.
+        } @else {
+          {{ failure()?.message }}
+          @if (failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="load()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @default {
+      @if (variant(); as v) {
+        <article class="glass-card detail-card">
+          <h1>
+            {{ v.productFamily.name }} {{ v.sku }}
+            @if (!v.isActive) {
+              <span class="badge badge-off">Pasif</span>
+            } @else {
+              <span class="badge badge-ok">Aktif</span>
+            }
+          </h1>
+          @if (canManage()) {
+            <p class="page-actions">
+              <a class="btn btn-secondary" [routerLink]="['/urunler', v.variantId, 'duzenle']">Varyantı düzenle</a>
+              <a class="btn btn-secondary" [routerLink]="['/urunler/aile', v.productFamily.productFamilyId]">Ailesini düzenle</a>
+              <a class="btn btn-secondary" [routerLink]="['/urunler/aile', v.productFamily.productFamilyId, 'varyant', 'yeni']">Aileye varyant ekle</a>
+            </p>
+          }
+          <div class="detail-grid">
+          <dl class="details">
+            <dt>Varyant No</dt><dd>{{ v.variantId }}</dd>
+            <dt>SKU</dt><dd>{{ v.sku }}</dd>
+            <dt>Ürün ailesi</dt><dd>{{ v.productFamily.name }}</dd>
+            <dt>Marka</dt><dd>{{ v.productFamily.brand?.name ?? '-' }}</dd>
+            <dt>Kategori</dt><dd>{{ v.productFamily.category.name }}</dd>
+            <dt>Birim</dt><dd>{{ v.unit.name }} ({{ v.unit.code }})</dd>
+            <dt>Satış fiyatı</dt><dd>{{ formatTry(v.salesPrice) }}</dd>
+            <dt>Raf</dt>
+            <dd>
+              @if (v.shelfAssignment; as sh) { {{ sh.code }} - {{ sh.name }} } @else { <span class="badge badge-warn">Rafsız</span> }
+            </dd>
+            @if (v.stockPolicy; as p) {
+              <dt>Raf minimumu</dt><dd>{{ p.shelfMinimum ? formatQuantity(p.shelfMinimum) + ' ' + v.unit.name : 'Tanımsız' }}</dd>
+              <dt>Raf talep miktarı</dt><dd>{{ p.shelfRequestQuantity ? formatQuantity(p.shelfRequestQuantity) + ' ' + v.unit.name : 'Tanımsız' }}</dd>
+              <dt>Depo minimumu</dt><dd>{{ p.warehouseMinimum ? formatQuantity(p.warehouseMinimum) + ' ' + v.unit.name : 'Tanımsız' }}</dd>
+              <dt>Depo hedef stoğu</dt><dd>{{ p.targetStock ? formatQuantity(p.targetStock) + ' ' + v.unit.name : 'Tanımsız' }}</dd>
+            }
+            @for (a of v.attributeValues; track a.attributeDefinitionId) {
+              <dt>{{ a.name }}</dt><dd>{{ a.value === null ? '-' : a.type === 'BOOLEAN' ? (a.value === 'true' ? 'Evet' : 'Hayır') : a.value }}</dd>
+            }
+          </dl>
+          <section class="stock-block" aria-labelledby="stock-h">
+            <h2 id="stock-h">Stok <span class="stock-total">Toplam {{ formatQuantity(v.stock.total) }} {{ v.unit.name }}</span></h2>
+            @if (!v.isActive) { <p class="muted">Pasif varyantın stoğu görünür kalır.</p> }
+            @if (isZero(v.stock.total)) {
+              <p class="state-title">Bu varyantın stoğu yok. Raf alanı, depo ve yolda 0 {{ v.unit.name }}.</p>
+              @if (canOpening()) { <a class="btn btn-sm" routerLink="/stok/acilis/yeni" [queryParams]="{ varyant: v.variantId }">Açılış belgesine ekle</a> }
+            } @else {
+              <div class="tiles">
+                <div class="tile t-s">
+                  <span class="loc loc-s">Raf alanı</span>
+                  <span class="tile-n" [class.zero]="isZero(v.stock.shelf.onHand)">{{ formatQuantity(v.stock.shelf.onHand) }}</span>
+                  <span class="muted">{{ v.unit.name }} · Rezerve {{ formatQuantity(v.stock.shelf.reserved) }} · Kullanılabilir {{ formatQuantity(v.stock.shelf.available) }}</span>
+                </div>
+                <div class="tile t-w">
+                  <span class="loc loc-w">Depo</span>
+                  <span class="tile-n" [class.zero]="isZero(v.stock.warehouse.onHand)">{{ formatQuantity(v.stock.warehouse.onHand) }}</span>
+                  <span class="muted">{{ v.unit.name }} · Rezerve {{ formatQuantity(v.stock.warehouse.reserved) }} · Kullanılabilir {{ formatQuantity(v.stock.warehouse.available) }}</span>
+                </div>
+                <div class="tile t-t">
+                  <span class="loc loc-t">Yolda</span>
+                  <span class="tile-n" [class.zero]="isZero(v.stock.inTransit.onHand)">{{ formatQuantity(v.stock.inTransit.onHand) }}</span>
+                  <span class="muted">{{ v.unit.name }} · Raf ile depo arasında</span>
+                </div>
+              </div>
+              <p class="muted" title="Açık ikmal talebinin henüz ayrılmamış ve sevk edilmemiş kısmı. Toplama, rezerve veya kullanılabilir stoka dahil değildir.">Ayrılacak (ikmal): {{ formatQuantity(v.stock.committed) }} {{ v.unit.name }}</p>
+              @if (share(); as s) {
+                <span class="split" role="img" [attr.aria-label]="'Rafta yüzde ' + s.shelf + ', depoda yüzde ' + s.warehouse + ', yolda yüzde ' + s.transit">
+                  @if (s.shelf > 0) { <i class="s" [style.flex-basis.%]="s.shelf"></i> }
+                  @if (s.warehouse > 0) { <i class="w" [style.flex-basis.%]="s.warehouse"></i> }
+                  @if (s.transit > 0) { <i class="t" [style.flex-basis.%]="s.transit"></i> }
+                </span>
+                <span class="split-cap">%{{ s.shelf }} raf · %{{ s.warehouse }} depo@if (s.transit > 0) { · %{{ s.transit }} yolda }</span>
+              }
+            }
+            <h3>Son hareketler</h3>
+            @switch (recentState()) {
+              @case ('loading') { <p class="muted" role="status">Hareketler yükleniyor…</p> }
+              @case ('error') {
+                <p class="muted" role="alert">Hareketler yüklenemedi <button type="button" class="btn btn-sm" (click)="loadRecent()">Tekrar dene</button></p>
+              }
+              @default {
+                @if (recent().length === 0) {
+                  <p class="muted">Bu varyant için stok hareketi yok.</p>
+                } @else {
+                  <ul class="recent">
+                    @for (m of recent(); track m.movementId) {
+                      <li>
+                        <span class="cell-muted">{{ clock(m.occurredAt) }}</span>
+                        <span [class]="chipClass(m.from)">{{ locationLabel(m.from) }}</span>
+                        <span aria-label="den">&rarr;</span>
+                        <span [class]="chipClass(m.to)">{{ locationLabel(m.to) }}</span>
+                        @if (refLink(m.reference); as link) { <a [routerLink]="link">{{ refText(m.reference) }}</a> } @else { <span>{{ refText(m.reference) }}</span> }
+                        <span class="q">{{ formatQuantity(m.quantity) }} {{ m.unit.name }}</span>
+                      </li>
+                    }
+                  </ul>
+                }
+                <a [routerLink]="['/stok/hareketler']" [queryParams]="{ varyant: v.variantId }">Tüm hareketleri gör</a>
+              }
+            }
+          </section>
+          </div>
+        </article>
+        <app-supplier-mapping-card [variantId]="v.variantId" />
+      }
+    }
+  }
+</main>

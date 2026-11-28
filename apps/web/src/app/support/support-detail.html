@@ -1,0 +1,116 @@
+<main id="main" class="sp-detail">
+  <a class="back-link" routerLink="/destek">← Taleplere dön</a>
+  <p class="sr-only" role="status" aria-live="polite" aria-atomic="false">{{ live() }}</p>
+
+  @if (notFound()) {
+    <div class="glass-card"><div class="empty-state">
+      <p class="empty-title">Talep bulunamadı.</p>
+      <p>Bağlantı hatalı olabilir ya da bu talebi görme yetkiniz yok.</p>
+      <a class="btn" routerLink="/destek">Taleplere dön</a>
+    </div></div>
+  } @else if (loading()) {
+    <div class="glass-card skeleton" role="status" aria-busy="true"><span class="sr-only">Talep yükleniyor.</span>
+      @for (i of skeleton; track i) { <div class="skeleton-row"><span class="skel"></span><span class="skel"></span></div> }</div>
+  } @else if (error(); as e) {
+    <div class="alert alert-error" role="alert"><span>{{ e.text }}@if (e.trace) { <span class="muted"> Kod: {{ e.trace }}</span> }</span>
+      <button type="button" class="btn btn-text" (click)="refresh(true)">Tekrar dene</button></div>
+  } @else if (detail(); as d) {
+    <header class="page-head">
+      <h1 tabindex="-1">{{ d.title }}</h1>
+      @if (canClose()) { <div class="head-actions"><button type="button" class="btn btn-ghost" (click)="askClose()">Talebi kapat</button></div> }
+      <p class="page-sub">#{{ d.number }} · {{ categoryLabels[d.category] }} · {{ requester() }} · {{ when(d.createdAt) }}
+        <span [class]="'badge ' + badge(d.status)">{{ label(d.status) }}</span></p>
+    </header>
+
+    @if (notice(); as n) {
+      <div class="alert" [class.alert-ok]="n.tone === 'ok'" [class.alert-warn]="n.tone === 'warn'" [class.alert-info]="n.tone === 'info'" [class.alert-error]="n.tone === 'error'" [attr.role]="n.tone === 'error' ? 'alert' : 'status'">{{ n.text }}</div>
+    }
+    @if (lostDraft(); as t) { <details class="sp-lost"><summary>Yazdığınız metin</summary><p class="sp-text">{{ t }}</p></details> }
+    @if (pollFailures() >= 3) { <p class="muted">Güncellemeler alınamıyor, yeniden deneniyor.</p> }
+
+    <div class="glass-card sp-banner" id="sp-banner" tabindex="-1" [attr.data-status]="d.status">
+      <span [class]="'badge ' + badge(d.status)">{{ label(d.status) }}</span>
+      {{ bannerText() }}
+      @if (d.status === 'CLOSED') { <a routerLink="/destek/yeni">Yeni talep</a> }
+    </div>
+
+    <div class="sp-layout">
+      <section class="glass-card sp-thread-card">
+        <ol class="sp-thread" #thread tabindex="0" aria-label="Mesajlar">
+          @for (it of items(); track $index) {
+            @if (it.kind === 'message') {
+              <li class="sp-msg" [class.own]="it.message.isOwn" [class.vendor]="it.message.authorRealm === 'PLATFORM'">
+                <span class="sp-author">{{ it.message.isOwn ? 'Siz' : it.message.authorDisplayName }}@if (it.message.authorRealm === 'PLATFORM') { <span class="badge badge-info">Destek</span> }</span>
+                <span class="sr-only">{{ it.message.authorDisplayName }}, {{ when(it.message.createdAt) }}:</span>
+                <p class="sp-bubble sp-text">{{ it.message.body }}</p>
+                <span class="sp-time muted">{{ when(it.message.createdAt) }}</span>
+              </li>
+            } @else {
+              <li class="sp-sys muted">{{ it.text }} · {{ when(it.at) }}</li>
+            }
+          }
+        </ol>
+
+        @if (canReply()) {
+          <div class="sp-composer">
+            <label for="sp-reply">{{ d.status === 'RESOLVED' ? 'Sorun sürüyorsa yanıtlayın' : 'Yanıtınız' }}</label>
+            <textarea id="sp-reply" rows="3" [value]="text()" (input)="text.set($any($event.target).value)" (keydown)="onKey($event)" aria-describedby="sp-reply-help"></textarea>
+            <span class="helper" id="sp-reply-help">Göndermek için Ctrl+Enter.@if (text().length >= 3600) { <span aria-live="off"> {{ text().length }}/{{ bodyMax }}</span> }</span>
+            <button type="button" class="btn btn-primary" [class.is-busy]="sending()" [attr.aria-disabled]="sending() || !text().trim() || text().trim().length > bodyMax ? 'true' : null" (click)="send()">{{ sending() ? 'Gönderiliyor…' : 'Gönder' }}</button>
+          </div>
+        } @else if (!d.isOwn && d.status !== 'CLOSED') {
+          <p class="muted sp-composer">Bu talebe yalnızca talep sahibi yanıt yazabilir. Siz kapatabilirsiniz.</p>
+        }
+      </section>
+
+      <aside class="sp-aside">
+        <section class="glass-card">
+          <h2>Özet</h2>
+          <dl class="repl-facts">
+            <dt>Durum</dt><dd>{{ label(d.status) }}</dd>
+            <dt>Tür</dt><dd>{{ categoryLabels[d.category] }}</dd>
+            <dt>Öncelik</dt><dd>{{ priorityLabels[d.priority] }}</dd>
+            <dt>Talep eden</dt><dd>{{ requester() }}</dd>
+            <dt>Açılış</dt><dd>{{ when(d.createdAt) }}</dd>
+            <dt>Son hareket</dt><dd>{{ when(d.updatedAt) }}</dd>
+          </dl>
+        </section>
+        <details class="glass-card sp-tl" [attr.open]="wide ? '' : null">
+          <summary>Zaman çizgisi</summary>
+          <ol class="sp-timeline">
+            @for (e of timeline(); track e.eventId) {
+              <li><span>{{ eventText(e) }}</span><span class="muted"> · {{ actorText(e, d.isOwn ? d : null) }} · {{ when(e.occurredAt) }}</span></li>
+            }
+          </ol>
+        </details>
+        @if (d.appVersion || d.route || d.lastTraceId || d.clientChannel) {
+          <details class="glass-card sp-tech">
+            <summary>Teknik bilgi</summary>
+            <ul>
+              <li>Uygulama: {{ d.clientChannel }}</li>
+              @if (d.appVersion) { <li>Sürüm: {{ d.appVersion }}</li> }
+              @if (d.route) { <li>Sayfa: {{ d.route }}</li> }
+              @if (d.lastTraceId; as code) { <li>Son hata kodu: <span class="code">{{ code }}</span> <button type="button" class="btn btn-text" (click)="copyTrace(code)">Kodu kopyala</button></li> }
+            </ul>
+          </details>
+        }
+      </aside>
+    </div>
+
+    @if (confirmOpen()) {
+      <div class="modal-scrim">
+        <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="sp-close-title" aria-describedby="sp-close-text" appModal [busy]="closing()" (dismissed)="cancelClose()">
+          <div class="modal-head"><h2 id="sp-close-title">Talep kapatılsın mı?</h2></div>
+          <p id="sp-close-text">
+            @if (d.isOwn) { Kapatılan talep yeniden açılamaz ve yanıt yazılamaz. Sorun sürerse yeni bir talep açabilirsiniz. }
+            @else { {{ d.requesterDisplayName }} adlı kullanıcının talebini kapatıyorsunuz. Kapatılan talep yeniden açılamaz. }
+          </p>
+          <div class="modal-acts">
+            <button type="button" class="btn" data-autofocus [disabled]="closing()" (click)="cancelClose()">Vazgeç</button>
+            <button type="button" class="btn btn-danger" [class.is-busy]="closing()" [disabled]="closing()" (click)="confirmClose()">Talebi kapat</button>
+          </div>
+        </div>
+      </div>
+    }
+  }
+</main>

@@ -1,0 +1,114 @@
+<section class="glass-card" aria-labelledby="map-h">
+  <div class="card-head"><div>
+    <h2 id="map-h">Tedarikçiler</h2>
+    <p>Bu ürünü tedarik edebilen firmalar. Varsayılan tedarikçi, satın alma talebinde otomatik seçilir; yine de başka biri seçilebilir.</p>
+  </div></div>
+  <div class="card-body">
+    @switch (state()) {
+      @case ('loading') { <div class="skeleton" role="status" aria-busy="true" aria-label="Tedarikçiler yükleniyor"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div> }
+      @case ('missing') { <div class="alert alert-info" role="status">Bu ürün bulunamadı.</div> }
+      @case ('error') {
+        <div class="alert alert-error" role="alert"><span>{{ loadFailure()?.message }}</span><button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button></div>
+      }
+      @default {
+        @if (failure(); as f) {
+          <div [class]="f.conflict === 'stale' ? 'alert alert-warn' : 'alert alert-error'" role="alert"><span>{{ f.message }}</span></div>
+        }
+        @if (stale(); as s) {
+          <div class="alert alert-info">
+            <span>Yaptığınız değişiklikler: {{ s.summary }}</span>
+            <button type="button" class="btn btn-primary btn-sm" (click)="reapplyDraft()">Değişikliklerimi yeniden uygula</button>
+            <button type="button" class="btn btn-sm" (click)="dismissStale()">Vazgeç</button>
+          </div>
+        }
+        @for (m of skipped(); track m) { <div class="alert alert-warn" role="status">{{ m }}</div> }
+        @if (saved(); as s) { <div class="alert alert-ok" role="status">{{ s }}</div> }
+
+        @if (visible().length === 0 && rows().length === 0) {
+          <div class="empty-state compact">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M4 21V7l8-4 8 4v14M9 21v-5h6v5" /></svg></span>
+            <p class="empty-title">Bu ürüne bağlı tedarikçi yok</p>
+            @if (canEdit()) { <p>Satın alma talebi oluşurken tedarikçi seçilemez. Aşağıdan ekleyin.</p> }
+          </div>
+        }
+        @if (rows().length > 0) {
+          <div class="map-list" role="radiogroup" aria-label="Varsayılan tedarikçi">
+            @if (canEdit()) {
+              <label class="map-row map-none">
+                <input type="radio" name="map-default" [checked]="defaultId() === null" (change)="setDefault(null)" />
+                <span class="muted">Varsayılan yok</span>
+              </label>
+            }
+            @for (r of rows(); track r.supplier.supplierId) {
+              @if (r.removed) {
+                <div class="map-row is-removed" role="status">
+                  <span>{{ r.supplier.name }} kaldırıldı.</span>
+                  <button type="button" class="btn btn-text btn-sm" (click)="undo(r)">Geri al</button>
+                </div>
+              } @else {
+                <div class="map-row" [class.is-off]="!r.supplier.isActive" [class.is-bad]="badRowIds().includes(r.supplier.supplierId)">
+                  @if (canEdit()) {
+                    <input type="radio" name="map-default" [id]="'map-radio-' + r.supplier.supplierId" [checked]="defaultId() === r.supplier.supplierId"
+                      [attr.aria-label]="r.supplier.name + ', varsayılan olarak seç'" (change)="setDefault(r.supplier.supplierId)" />
+                  }
+                  <span class="supplier-tile" [class]="tint(r.supplier.supplierId)" aria-hidden="true">{{ initials(r.supplier.name) }}</span>
+                  <span class="map-name">
+                    @if (canEdit()) { <a [routerLink]="['/tedarikciler']" [queryParams]="{ duzenle: r.supplier.supplierId }"><b>{{ r.supplier.name }}</b></a> } @else { <b>{{ r.supplier.name }}</b> }
+                    <span class="chip-code code">{{ r.supplier.code }}</span>
+                    @if (!r.supplier.isActive) { <span class="badge badge-off">Pasif</span> }
+                    @if (r.isNew) { <span class="badge badge-warn">Yeni</span> }
+                    @if (defaultId() === r.supplier.supplierId) { <span class="badge badge-ok">Varsayılan</span> }
+                  </span>
+                  @if (canEdit()) {
+                    <button type="button" class="btn btn-close" [attr.aria-label]="r.supplier.name + ' bağlantısını kaldır'" (click)="remove(r)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+                  }
+                  @if (!r.supplier.isActive) { <span class="helper map-help">Pasif tedarikçi; yeni siparişlerde seçilmeyebilir. Kaldırırsanız tekrar eklenemez.</span> }
+                </div>
+              }
+            }
+          </div>
+        }
+
+        @if (canEdit()) {
+          <div class="field map-add">
+            <label for="map-combo">Tedarikçi ekle</label>
+            @if (atCap()) {
+              <input id="map-combo" type="text" disabled aria-describedby="map-cap" />
+              <span class="helper" id="map-cap">En fazla {{ maxMapped }} tedarikçi bağlanabilir.</span>
+            } @else {
+              <div class="map-combo-wrap">
+              <input id="map-combo" type="text" role="combobox" placeholder="Ad veya kod yazın" autocomplete="off" aria-autocomplete="list" aria-controls="map-list-box" [attr.aria-expanded]="open()"
+                [attr.aria-activedescendant]="open() && candidates().length ? 'map-opt-' + active() : null" [value]="search()"
+                (input)="onSearch($any($event.target).value)" (focus)="openPicker()" (keydown)="onPickerKey($event)" (blur)="open.set(false)" />
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 9l6 6 6-6" /></svg>
+              </div>
+              @if (open()) {
+                <ul class="map-options" id="map-list-box" role="listbox" aria-label="Tedarikçiler">
+                  @for (c of candidates(); track c.supplierId; let i = $index) {
+                    <li role="option" [id]="'map-opt-' + i" [attr.aria-selected]="i === active()" [class.is-active]="i === active()" (mousedown)="$event.preventDefault(); add(c)">
+                      <span class="supplier-tile" [class]="tint(c.supplierId)" aria-hidden="true">{{ initials(c.name) }}</span>
+                      <b>{{ c.name }}</b> <span class="chip-code code">{{ c.code }}</span>
+                    </li>
+                  } @empty {
+                    <li class="muted map-empty" role="presentation">
+                      @if (optionsFailed()) { Tedarikçiler yüklenemedi. }
+                      @else if ((options()?.length ?? 0) === 0) { Önce Tedarik &gt; Tedarikçiler bölümünden tedarikçi ekleyin. }
+                      @else { Eklenecek başka aktif tedarikçi yok. }
+                    </li>
+                  }
+                </ul>
+              }
+            }
+          </div>
+        }
+      }
+    }
+  </div>
+  @if (canEdit() && state() === 'ready') {
+    <div class="card-foot">
+      @if (dirty()) { <span class="muted map-status">&#9679; Kaydedilmemiş değişiklikler</span> }
+      @if (dirty()) { <button type="button" class="btn" [disabled]="saving()" (click)="discard()">Değişiklikleri at</button> }
+      <button type="button" class="btn btn-primary" [class.is-busy]="saving()" [disabled]="saving() || !dirty()" (click)="save()">{{ saving() ? 'Kaydediliyor…' : 'Tedarikçileri kaydet' }}</button>
+    </div>
+  }
+</section>

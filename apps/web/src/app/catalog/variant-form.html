@@ -1,0 +1,218 @@
+<main id="main">
+  @if (isEdit()) {
+    <a class="back-link" [routerLink]="['/urunler', variantId()]"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Ürün detayı</a>
+  } @else {
+    <a class="back-link" routerLink="/urunler"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Ürünler</a>
+  }
+  <header class="page-head">
+    <h1>
+      {{ isEdit() ? 'Varyantı düzenle' : 'Yeni varyant' }}
+      @if (isEdit() && state() === 'ready') {
+        <span class="badge" [class.badge-ok]="isActive()" [class.badge-off]="!isActive()">{{ isActive() ? 'Aktif' : 'Pasif' }}</span>
+      }
+    </h1>
+    <p class="page-sub">@if (familyName()) { Ürün ailesi: {{ familyName() }} }</p>
+  </header>
+
+  @if (!canManage()) {
+    <div class="alert alert-error" role="alert"><strong>Yetkiniz yok.</strong> Varyant oluşturma ve düzenleme yalnızca Yönetici içindir.</div>
+  } @else {
+    @switch (state()) {
+      @case ('loading') {
+        <div class="glass-card card-form" role="status" aria-busy="true" aria-label="Yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+      }
+      @case ('error') {
+        <div class="alert alert-error" role="alert">
+          <span><strong>Yüklenemedi.</strong> {{ loadFailure()?.kind === 'notFound' ? 'Kayıt bulunamadı.' : loadFailure()?.message }}</span>
+          <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button>
+        </div>
+      }
+      @default {
+        <div [class.variant-grid]="isEdit()"><div class="variant-col">
+        <form class="glass-card" [class.card-form]="!isEdit()" (submit)="submit($event)" novalidate [attr.aria-busy]="submitting()" aria-labelledby="var-h">
+          <div class="card-head"><div><h2 id="var-h">{{ isEdit() ? 'Varyant bilgileri' : 'Varyant' }}</h2></div></div>
+          <div class="card-body">
+          @if (failure(); as f) {
+            <div class="alert alert-error" role="alert" id="form-error">
+              <span>{{ f.message }}@if (attrGeneral(); as g) { Özellikler: {{ g }} }</span>
+              @if (f.conflict === 'stale') {
+                <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button>
+              }
+            </div>
+          }
+          @if (saved(); as s) {
+            <div class="alert alert-ok" role="status">{{ s }}</div>
+          }
+
+          <div class="field">
+            <label for="var-sku">SKU</label>
+            <input id="var-sku" class="code" type="text" maxlength="64" autocapitalize="characters" spellcheck="false" [value]="sku()" (input)="sku.set($any($event.target).value)"
+              [attr.aria-invalid]="err('sku') ? 'true' : null" [attr.aria-describedby]="err('sku') ? 'var-sku-err' : null" />
+            @if (err('sku'); as e) { <span class="field-error" id="var-sku-err">{{ e }}</span> }
+          </div>
+
+          <div class="field-row">
+          <div class="field">
+            <label for="var-unit">Birim</label>
+            <select id="var-unit" (change)="unitId.set($any($event.target).value)"
+              [attr.aria-invalid]="err('unitId') ? 'true' : null" [attr.aria-describedby]="err('unitId') ? 'var-unit-err' : null">
+              <option value="" disabled hidden [selected]="unitId() === ''">Seçin…</option>
+              @for (u of units(); track u.unitId) {
+                <option [value]="u.unitId" [selected]="unitId() === '' + u.unitId">{{ u.name }} ({{ u.code }})</option>
+              }
+            </select>
+            @if (err('unitId'); as e) { <span class="field-error" id="var-unit-err">{{ e }}</span> }
+          </div>
+
+          <div class="field">
+            <label for="var-price">Satış fiyatı (TL)</label>
+            <input id="var-price" type="text" inputmode="decimal" autocomplete="off" [value]="salesPrice()" (input)="salesPrice.set($any($event.target).value)"
+              [attr.aria-invalid]="err('salesPrice') ? 'true' : null" [attr.aria-describedby]="err('salesPrice') ? 'var-price-err' : null" />
+            @if (err('salesPrice'); as e) { <span class="field-error" id="var-price-err">{{ e }}</span> }
+          </div>
+          </div>
+
+          @if (definitions().length > 0) {
+          <div class="field-row">
+          @for (def of definitions(); track def.attributeDefinitionId) {
+            <div class="field">
+              <label [for]="'attr-' + def.attributeDefinitionId">{{ def.name }}@if (def.isRequired) { <span aria-hidden="true"> *</span><span class="sr-only"> (zorunlu)</span> }</label>
+              @switch (def.type) {
+                @case ('OPTION') {
+                  <select [id]="'attr-' + def.attributeDefinitionId" (change)="setAttr(def.attributeDefinitionId, $any($event.target).value)"
+                    [attr.aria-invalid]="attrErr(def.attributeDefinitionId) ? 'true' : null" [attr.aria-required]="def.isRequired ? 'true' : null">
+                    <option value="" [selected]="!attrs()[def.attributeDefinitionId]">Seçin…</option>
+                    @for (o of activeOptions(def); track o.optionId) {
+                      <option [value]="o.optionId" [selected]="attrs()[def.attributeDefinitionId] === '' + o.optionId">{{ o.value }}</option>
+                    }
+                  </select>
+                }
+                @case ('BOOLEAN') {
+                  <select [id]="'attr-' + def.attributeDefinitionId" (change)="setAttr(def.attributeDefinitionId, $any($event.target).value)"
+                    [attr.aria-invalid]="attrErr(def.attributeDefinitionId) ? 'true' : null" [attr.aria-required]="def.isRequired ? 'true' : null">
+                    <option value="" [selected]="!attrs()[def.attributeDefinitionId]">Seçin…</option>
+                    <option value="true" [selected]="attrs()[def.attributeDefinitionId] === 'true'">Evet</option>
+                    <option value="false" [selected]="attrs()[def.attributeDefinitionId] === 'false'">Hayır</option>
+                  </select>
+                }
+                @default {
+                  <input [id]="'attr-' + def.attributeDefinitionId" type="text" [attr.inputmode]="def.type === 'NUMBER' ? 'decimal' : null" autocomplete="off"
+                    [value]="attrs()[def.attributeDefinitionId] ?? ''" (input)="setAttr(def.attributeDefinitionId, $any($event.target).value)"
+                    [attr.aria-invalid]="attrErr(def.attributeDefinitionId) ? 'true' : null" [attr.aria-required]="def.isRequired ? 'true' : null" />
+                }
+              }
+              @if (attrErr(def.attributeDefinitionId); as e) { <span class="field-error">{{ e }}</span> }
+            </div>
+          }
+          </div>
+          }
+
+          @if (!isEdit()) {
+            <div class="field">
+              <label for="var-shelf">Raf (isteğe bağlı)</label>
+              <select id="var-shelf" (change)="shelfSel.set($any($event.target).value)" [attr.aria-invalid]="err('shelfId') ? 'true' : null">
+                <option value="" [selected]="shelfSel() === ''">Rafsız</option>
+                @for (s of shelfOptions(); track s.shelfId) {
+                  <option [value]="s.shelfId" [selected]="shelfSel() === '' + s.shelfId">{{ shelfLabel(s) }}</option>
+                }
+              </select>
+              @if (err('shelfId'); as e) { <span class="field-error">{{ e }}</span> }
+            </div>
+          }
+
+          </div>
+          <div class="card-foot">
+            @if (isEdit()) {
+              @if (isActive()) {
+                <button type="button" class="btn btn-danger-ghost" [disabled]="submitting()" (click)="confirmDeactivate.set(true)">Pasife al</button>
+              } @else {
+                <button type="button" class="btn" [disabled]="submitting()" (click)="toggleActive()">Aktif et</button>
+              }
+            }
+            <a class="btn" [routerLink]="isEdit() ? ['/urunler', variantId()] : ['/urunler']">Vazgeç</a>
+            <button type="submit" class="btn btn-primary" [class.is-busy]="submitting()" [disabled]="submitting()">
+              {{ isEdit() ? 'Kaydet' : 'Varyantı oluştur' }}
+            </button>
+          </div>
+        </form>
+
+        @if (isEdit()) {
+          <section class="glass-card" aria-labelledby="shelf-h">
+            <div class="card-head"><div><h2 id="shelf-h">Raf ataması</h2></div></div>
+            <div class="card-body">
+              @if (shelfFailure(); as f) {
+                <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>@if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }</div>
+              }
+              @if (shelfSaved(); as s) { <div class="alert alert-ok" role="status">{{ s }}</div> }
+              <div class="field">
+                <label for="var-shelf">Raf</label>
+                <select id="var-shelf" (change)="shelfSel.set($any($event.target).value)">
+                  <option value="" [selected]="shelfSel() === ''">Rafsız</option>
+                  @for (s of shelfOptions(); track s.shelfId) {
+                    <option [value]="s.shelfId" [selected]="shelfSel() === '' + s.shelfId">{{ shelfLabel(s) }}</option>
+                  }
+                </select>
+              </div>
+              <div class="history">
+                <h3>Raf geçmişi</h3>
+                @if (history().length === 0) {
+                  <p class="muted">Bu varyant hiç bir rafa atanmadı.</p>
+                } @else {
+                  <ul class="recent">
+                    @for (a of history(); track $index) {
+                      <li>{{ a.shelf.code }} - {{ a.shelf.name }} <span class="muted">{{ a.assignedAt.slice(0, 16).replace('T', ' ') }} @if (a.endedAt) { - {{ a.endedAt.slice(0, 16).replace('T', ' ') }} }</span> @if (!a.endedAt) { <span class="badge badge-ok">Güncel</span> }</li>
+                    }
+                  </ul>
+                }
+              </div>
+            </div>
+            <div class="card-foot"><button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="saveShelf()">Rafı kaydet</button></div>
+          </section>
+        }
+        </div>
+
+        @if (isEdit()) {
+        <div class="variant-col">
+          <section class="glass-card" aria-labelledby="policy-h">
+            <div class="card-head"><div>
+              <h2 id="policy-h">Stok politikası</h2>
+              <p>Boş bırakılan alan "tanımsız" kalır ve hiçbir otomatik talep üretmez.</p>
+            </div></div>
+            <div class="card-body">
+              @if (policyFailure(); as f) {
+                <div class="alert alert-error" role="alert"><span>{{ f.message }}</span>@if (f.conflict === 'stale') { <button type="button" class="btn btn-text" (click)="load()">Güncel hali yükle</button> }</div>
+              }
+              @if (policySaved(); as s) { <div class="alert alert-ok" role="status">{{ s }}</div> }
+              @for (f of policyFields; track f.key) {
+                <div class="field">
+                  <label [for]="'pol-' + f.key">{{ f.label }}</label>
+                  <input [id]="'pol-' + f.key" type="text" inputmode="decimal" autocomplete="off" [value]="policy()[f.key]" (input)="setPolicy(f.key, $any($event.target).value)"
+                    [attr.aria-invalid]="policyErr(f.key) ? 'true' : null" [attr.aria-describedby]="'pol-' + f.key + '-hint'" />
+                  <span class="helper" [id]="'pol-' + f.key + '-hint'">{{ f.hint }}</span>
+                  @if (policyErr(f.key); as e) { <span class="field-error">{{ e }}</span> }
+                </div>
+              }
+            </div>
+            <div class="card-foot"><button type="button" class="btn btn-primary" [disabled]="submitting()" (click)="savePolicy()">Politikayı kaydet</button></div>
+          </section>
+          <app-supplier-mapping-card [variantId]="variantId()!" />
+        </div>
+        }
+        </div>
+
+        @if (confirmDeactivate()) {
+          <div class="modal-scrim">
+            <div class="modal modal-sm" role="alertdialog" aria-modal="true" aria-labelledby="dv-title" appModal [busy]="submitting()" (dismissed)="confirmDeactivate.set(false)">
+              <div class="modal-head"><h2 id="dv-title">Varyant pasife alınsın mı?</h2></div>
+              <p>{{ deactivateMessage }}</p>
+              <div class="modal-acts">
+                <button type="button" class="btn" data-autofocus [disabled]="submitting()" (click)="confirmDeactivate.set(false)">Vazgeç</button>
+                <button type="button" class="btn btn-danger" [disabled]="submitting()" (click)="toggleActive()">Pasife al</button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+    }
+  }
+</main>

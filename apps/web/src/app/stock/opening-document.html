@@ -1,0 +1,342 @@
+<main id="main">
+  @switch (store.state()) {
+    @case ('loading') {
+      <header class="page-head"><h1>Açılış belgesi</h1></header>
+      <div class="glass-card table-card">
+        <div class="skeleton" role="status" aria-label="Belge yükleniyor">
+          @for (n of skeletonRows; track n) {
+            <div class="skeleton-row" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span><span class="skel"></span></div>
+          }
+        </div>
+      </div>
+    }
+    @case ('invalid') {
+      <header class="page-head"><h1>Açılış belgesi</h1></header>
+      <div class="alert alert-error" role="alert"><span><strong>Geçersiz belge numarası.</strong></span><a class="btn" routerLink="/stok/acilis">Açılış belgeleri</a></div>
+    }
+    @case ('notfound') {
+      <header class="page-head"><h1>Açılış belgesi</h1></header>
+      <div class="alert alert-error" role="alert"><span><strong>Belge bulunamadı.</strong></span><a class="btn" routerLink="/stok/acilis">Açılış belgeleri</a></div>
+    }
+    @case ('error') {
+      <header class="page-head"><h1>Açılış belgesi</h1></header>
+      <div class="alert alert-error" role="alert">
+        @if (store.failure()?.kind === 'forbidden') {
+          <strong>Yetkiniz yok.</strong> Açılış belgelerini görüntüleme izniniz bulunmuyor.
+        } @else {
+          <span><strong>Belge yüklenemedi.</strong> {{ store.failure()?.message }}</span>
+          @if (store.failure()?.kind !== 'unauthenticated') {
+            <button type="button" class="btn" (click)="reload()">Tekrar dene</button>
+          }
+        }
+      </div>
+    }
+    @default {
+      <header class="page-head">
+        <a class="back-link" routerLink="/stok/acilis"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>Açılış belgeleri</a>
+        <h1 class="doc-title">
+          @if (store.document(); as doc) { Açılış #{{ doc.openingBalanceId }} <app-opening-status [status]="doc.status" /> }
+          @else { Yeni açılış belgesi <app-opening-status status="DRAFT" /> }
+        </h1>
+        <p class="page-sub">
+          @if (store.document(); as doc) {
+            Oluşturan {{ doc.createdBy.displayName }}, {{ formatDateTime(doc.createdAt) }}
+            @if (doc.status === 'POSTED') { · Kesinleştiren {{ doc.postedBy?.displayName }}, {{ formatDateTime(doc.postedAt) }} }
+            @if (doc.status === 'CANCELLED') { · İptal eden {{ doc.cancelledBy?.displayName }}, {{ formatDateTime(doc.cancelledAt) }} }
+          }
+          <span class="save-state-wrap" aria-live="polite">
+            @if (store.editable()) {
+              @if (store.changes() > 0) { <span class="save-state">{{ store.changes() }} kaydedilmemiş değişiklik</span> }
+              @else if (store.savedAt(); as at) { <span class="saved-state">Kaydedildi {{ formatTime(at) }}</span> }
+            }
+          </span>
+        </p>
+      </header>
+
+      @if (store.notice(); as n) {
+        @switch (n.kind) {
+          @case ('stale') {
+            <div class="alert alert-warn" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7M20 4v5h-5" /></svg>
+              <div class="alert-body">
+                <b>Bu taslak siz düzenlerken başka bir oturumda değişti.</b>
+                Kaydedilmemiş {{ n.changes }} değişikliğiniz uygulanmadı. Güncel hali yükleyin; isterseniz önce kendi satırlarınızı kopyalayın.
+                <div class="acts">
+                  <button type="button" class="btn btn-sm btn-secondary" (click)="store.reloadLatest()">Güncel hali yükle</button>
+                  <button type="button" class="btn btn-sm btn-ghost" (click)="copyRows()">
+                    @if (copied() === 'ok') { Kopyalandı } @else if (copied() === 'fail') { Kopyalanamadı } @else { Satırlarımı kopyala }
+                  </button>
+                </div>
+              </div>
+            </div>
+          }
+          @case ('invalid-state') {
+            <div class="alert alert-info" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg>
+              <div class="alert-body"><b>{{ n.message }}</b>Değişiklik yapılamaz.</div>
+            </div>
+          }
+          @case ('exists') {
+            <div class="alert alert-error page-notice" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>
+              <div class="alert-body">
+                <b>Kesinleştirilemedi: bazı satırlar daha önce açılmış.</b>
+                Hiçbir stok değişmedi.
+                @if (n.count > 0) { Önceden açılmış {{ n.count }} konum işaretlendi; temizleyin ya da satırı kaldırıp tekrar deneyin. }
+                @else { Hangi konumların açıldığı bildirilmedi; belgeyi güncel haliyle yükleyip kontrol edin. }
+              </div>
+            </div>
+          }
+          @case ('busy') {
+            <div class="alert alert-info" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM12 7v5l3 2" /></svg>
+              <div class="alert-body">
+                <b>Sunucu şu an yoğun, hiçbir şey kaydedilmedi.</b>
+                Aynı işlemi güvenle tekrar deneyebilirsiniz; iki kez yazılmaz.
+                <div class="acts"><button type="button" class="btn btn-sm btn-primary" (click)="store.retryNotice()">Tekrar dene</button></div>
+              </div>
+            </div>
+          }
+          @case ('network') {
+            <div class="alert alert-warn" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>
+              <div class="alert-body">{{ n.message }}<div class="acts"><button type="button" class="btn btn-sm btn-primary" (click)="store.retryNotice()">Tekrar dene</button></div></div>
+            </div>
+          }
+          @case ('forbidden') {
+            <div class="alert alert-error page-notice" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>
+              <div class="alert-body"><b>Bu işlem için yetkiniz yok.</b>Açılış stoğunu yalnızca Yönetici değiştirebilir.</div>
+            </div>
+          }
+          @case ('generic') {
+            <div class="alert alert-error page-notice" role="alert">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>
+              <div class="alert-body">{{ n.message }}</div>
+            </div>
+          }
+          @case ('posted') {
+            <div class="alert alert-ok" role="status">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+              <div class="alert-body">
+                <b id="post-notice-title" tabindex="-1">Açılış #{{ n.id }} kesinleşti.</b>
+                {{ n.count }} açılış hareketi yazıldı · {{ n.at }}
+                <div class="acts"><a class="btn btn-sm btn-secondary" routerLink="/stok">Stok durumuna git</a></div>
+              </div>
+            </div>
+          }
+          @case ('cancelled') {
+            <div class="alert alert-info" role="status">
+              <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>
+              <div class="alert-body"><b>Açılış #{{ n.id }} iptal edildi.</b>Belge saklanır, stok değişmedi.</div>
+            </div>
+          }
+        }
+      }
+
+      @if (!store.canPost() && store.status() === 'DRAFT') {
+        <div class="alert alert-info" role="note">
+          <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg>
+          <div class="alert-body"><b>Bu belgeyi yalnızca görüntüleyebilirsiniz.</b>Açılış stoğunu yalnızca Yönetici düzenler ve kesinleştirir.</div>
+        </div>
+      }
+
+      @if (store.document() || store.canPost()) {
+        <div class="glass-card ed">
+          <section class="ed-main" aria-labelledby="lines-h">
+            @if (store.editable()) {
+              <form class="entry" (submit)="onAdd($event)" aria-label="Satır ekle" novalidate>
+                <div class="entry-title"><h3>Varyant ekle</h3> <span class="help">Varyant No yazın, raf alanı ve depo miktarını girin, Enter ile ekleyin. Boş bırakılan konum açılmaz.</span></div>
+                <div class="fld vid">
+                  <label for="e-vid">Varyant No</label>
+                  <input id="e-vid" type="text" inputmode="numeric" autocomplete="off" aria-describedby="e-vid-h"
+                    [value]="store.entryVid()" [disabled]="store.lineLimitReached()"
+                    (input)="store.setEntryVid($any($event.target).value)" (keydown.enter)="onVidEnter($event)" (blur)="store.resolveEntry()" />
+                </div>
+                @for (loc of locs; track loc) {
+                  @let err = loc === 'SHELF_AREA' ? store.entryErrors().shelf : store.entryErrors().warehouse;
+                  <div class="fld">
+                    <label [for]="loc === 'SHELF_AREA' ? 'e-s' : 'e-w'">{{ locLabel[loc] }}</label>
+                    <div class="qty" [class.bad]="!!err">
+                      <input [id]="loc === 'SHELF_AREA' ? 'e-s' : 'e-w'" type="text" autocomplete="off" placeholder="boş"
+                        [attr.inputmode]="entryFractional() ? 'decimal' : 'numeric'" [disabled]="store.lineLimitReached()"
+                        [value]="loc === 'SHELF_AREA' ? store.entryShelf() : store.entryWarehouse()"
+                        [attr.aria-invalid]="err ? 'true' : null" [attr.aria-describedby]="err ? (loc === 'SHELF_AREA' ? 'e-s-err' : 'e-w-err') : null"
+                        (input)="store.setEntryQuantity(loc, $any($event.target).value)" />
+                      @if (entryUnit(); as unit) { <span class="u">{{ unit }}</span> }
+                    </div>
+                    @if (err) { <p class="cell-err" [id]="loc === 'SHELF_AREA' ? 'e-s-err' : 'e-w-err'"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>{{ err }}</p> }
+                  </div>
+                }
+                <button type="submit" class="btn btn-secondary" [attr.aria-disabled]="store.lineLimitReached() ? 'true' : null">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Ekle
+                </button>
+                <div class="resolved-live" id="e-vid-h" aria-live="polite">
+                  @switch (store.lookup().state) {
+                    @case ('loading') { <div class="resolved"><span>Aranıyor…</span></div> }
+                    @case ('invalid') { <div class="resolved resolved-bad"><span>Varyant No 1 ile 2147483647 arasında bir sayı olmalı.</span></div> }
+                    @case ('notfound') { <div class="resolved resolved-bad"><span>Bu numarada varyant yok.</span></div> }
+                    @case ('error') { <div class="resolved resolved-bad"><span>Varyant aranamadı. Tekrar deneyin.</span></div> }
+                    @case ('found') {
+                      @if (foundLookup(); as found) {
+                        @if (found.duplicate) {
+                          <div class="resolved resolved-bad">
+                            <span><b>Bu varyant listede var.</b></span>
+                            <button type="button" class="btn btn-sm btn-secondary" (click)="goToRow(found.variant.variantId)">Satıra git</button>
+                          </div>
+                        } @else {
+                          <div class="resolved">
+                            <svg class="ico ok" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 12l5 5 9-10" /></svg>
+                            <span><b>{{ found.variant.productFamily.name }}</b> · {{ found.variant.sku }} · {{ found.variant.unit.name }}, {{ found.variant.unit.allowsFractionalQuantity ? 'kesirli' : 'tam sayı' }}
+                              @if (!found.variant.isActive) { <span class="badge badge-off">Pasif</span> }</span>
+                            <span class="now">Şu an <span class="loc loc-s">Raf {{ formatQuantity(found.variant.stock.shelf.onHand) }}</span><span class="loc loc-w">Depo {{ formatQuantity(found.variant.stock.warehouse.onHand) }}</span></span>
+                          </div>
+                        }
+                      }
+                    }
+                  }
+                </div>
+                @if (store.entryErrors().general; as general) { <p class="cell-err entry-general">{{ general }}</p> }
+                @if (store.lineLimitReached()) { <p class="cell-err entry-general">Bir belgede en fazla 1000 satır olabilir.</p> }
+              </form>
+            }
+
+            @if (store.visibleErrorCount() > 0) {
+              <div #errSummary class="alert alert-error err-sum" role="alert" tabindex="-1" id="err-summary">
+                <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>
+                <div>
+                  <b>@if (errorRowCount() > 0) { {{ errorRowCount() }} satırda düzeltilmesi gereken hata var } @else { Belge kaydedilemedi }</b>
+                  <ul>
+                    @for (e of store.visibleErrors(); track e.inputId + e.message) {
+                      <li><a href="#" (click)="focusInput($event, e.inputId)">{{ e.label }}: {{ e.message }}</a></li>
+                    }
+                    @for (g of store.generalErrors(); track g) { <li>{{ g }}</li> }
+                  </ul>
+                </div>
+              </div>
+            }
+
+            <div class="table-wrap">
+              <table class="grid cards lines">
+                <caption class="sr-only" id="lines-h">Belge satırları: her varyant için raf alanı ve depo miktarı</caption>
+                <colgroup><col /><col class="col-vid" /><col class="col-qty" /><col class="col-qty" /><col class="col-act" /></colgroup>
+                <thead>
+                  <tr>
+                    <th scope="col">Ürün</th>
+                    <th scope="col" class="num">Varyant No</th>
+                    <th scope="col"><span class="loc loc-s">Raf alanı</span></th>
+                    <th scope="col"><span class="loc loc-w">Depo</span></th>
+                    <th scope="col"><span class="sr-only">İşlem</span></th>
+                  </tr>
+                </thead>
+                <tbody>
+                  @for (row of store.rows(); track row.variantId; let i = $index) {
+                    @let rowErr = store.rowError(row.variantId);
+                    <tr [id]="'r-' + row.variantId" tabindex="-1" [class.err]="rowHasError(row) || !!rowErr" [class.warn]="!row.isActive || isRowBlocked(row)">
+                      <td class="c-full">
+                        <span class="p-link">{{ row.name }}@if (!row.isActive) { {{ ' ' }}<span class="badge badge-off">Pasif</span> }
+                          <span class="p-sku">{{ row.sku }} · {{ row.unit.name }}@if (row.unit.allowsFractionalQuantity) { · kesirli }</span></span>
+                        @if (isRowBlocked(row)) {
+                          <span class="row-note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>Bu konum daha önce açılmış; kesinleştirmeyi engeller. Temizleyin ya da satırı kaldırın.</span>
+                        }
+                        @if (!row.isActive) {
+                          <span class="row-note"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>Pasif varyant. Açılabilir; satışta görünmez.</span>
+                        }
+                        @if (rowErr) {
+                          <p class="cell-err"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>{{ rowErr }}</p>
+                        }
+                      </td>
+                      <td class="num cell-muted mid hide-sm">{{ row.variantId }}</td>
+                      @for (loc of locs; track loc) {
+                        <td [attr.data-l]="loc === 'SHELF_AREA' ? 'Raf' : 'Depo'">
+                          @if (!store.editable()) {
+                            <div class="qty-ro"><span class="q ro-q" [class.zero]="display(row, loc) === '–'">{{ display(row, loc) }}</span><span class="u-ro">@if (display(row, loc) !== '–') { {{ row.unit.name }} }</span></div>
+                          } @else if (store.isBlocked(row.variantId, loc)) {
+                            <span class="locked"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg>Daha önce açılmış</span>
+                            <button type="button" class="btn btn-sm btn-ghost" (click)="store.clearCell(row.variantId, loc)">Temizle<span class="sr-only"> {{ row.name }} {{ locLabel[loc] }}</span></button>
+                          } @else {
+                            @let err = store.cellError(row.variantId, loc);
+                            <div class="qty" [class.bad]="!!err">
+                              <input [id]="qId(row, loc)" type="text" autocomplete="off" placeholder="boş" [value]="cellText(row, loc)"
+                                [attr.inputmode]="row.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'"
+                                [attr.aria-label]="row.name + ' ' + (loc === 'SHELF_AREA' ? 'raf alanı' : 'depo') + ' miktarı'"
+                                [attr.aria-invalid]="err ? 'true' : null" [attr.aria-describedby]="err ? qId(row, loc) + '-err' : null"
+                                (input)="store.setCellText(row.variantId, loc, $any($event.target).value)" (blur)="store.touch(row.variantId, loc)" />
+                              <span class="u">{{ row.unit.name }}</span>
+                            </div>
+                            @if (err) { <p class="cell-err" [id]="qId(row, loc) + '-err'"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 4l9 16H3zM12 10v4M12 17v.5" /></svg>{{ err }}</p> }
+                          }
+                        </td>
+                      }
+                      <td class="mid">
+                        @if (store.editable()) {
+                          <button type="button" class="btn btn-icon" [attr.aria-label]="row.name + ' satırını kaldır'" (click)="onRemove(row.variantId, i)">
+                            <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M5 7h14M9 7V4h6v3M7 7l1 13h8l1-13" /></svg>
+                          </button>
+                        }
+                      </td>
+                    </tr>
+                  } @empty {
+                    <tr class="empty-row"><td colspan="5" class="cell-muted">Henüz satır yok. Yukarıdan Varyant No ile ekleyin.</td></tr>
+                  }
+                </tbody>
+              </table>
+            </div>
+          </section>
+
+          <aside class="aside" aria-label="Belge özeti">
+            <div>
+              <h2>Özet</h2>
+              <p class="page-sub">@if (store.status() === 'DRAFT') { Taslak stoğu değiştirmez. } @else if (store.status() === 'POSTED') { Miktarlar stok defterine yazıldı. } @else { Bu belge iptal edildi; stok değişmedi. }</p>
+            </div>
+            <dl class="kv">
+              <dt>Varyant</dt><dd>{{ store.summary().variants }}</dd>
+              <dt>Satır</dt><dd>{{ store.summary().lines }}@if (store.editable()) { / 1000 }</dd>
+              <dt><span class="loc loc-s">Raf alanı</span></dt><dd>{{ store.summary().shelfLines }} satır</dd>
+              <dt><span class="loc loc-w">Depo</span></dt><dd>{{ store.summary().warehouseLines }} satır</dd>
+            </dl>
+            @if (store.summary().unitTotals.length > 0) {
+              <dl class="kv">
+                @for (t of store.summary().unitTotals; track t.unit) { <dt>{{ t.unit }}</dt><dd>{{ t.total }}</dd> }
+              </dl>
+            }
+            @if (store.editable()) {
+              <dl class="kv">
+                <dt class="kv-err" [class.zero]="store.visibleErrorCount() === 0">Hata</dt><dd class="kv-err" [class.zero]="store.visibleErrorCount() === 0">{{ store.visibleErrorCount() }}</dd>
+                <dt class="kv-warn" [class.zero]="store.warningCount() === 0">Uyarı</dt><dd class="kv-warn" [class.zero]="store.warningCount() === 0">{{ store.warningCount() }}</dd>
+              </dl>
+              <div class="aside-acts">
+                <button type="button" class="btn btn-primary" [attr.aria-disabled]="store.blockReason() || store.pending() ? 'true' : null"
+                  [attr.aria-describedby]="store.blockReason() ? 'why' : null" (click)="onPost()">
+                  <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 11h12v9H6zM8 11V8a4 4 0 0 1 8 0v3" /></svg>Kesinleştir…
+                </button>
+                @if (store.blockReason(); as why) { <p class="why" id="why">{{ why }}</p> }
+                <button type="button" class="btn btn-secondary" [attr.aria-disabled]="store.pending() ? 'true' : null" (click)="onSave()">
+                  @if (store.pending() === 'save') { Kaydediliyor… } @else { Taslağı kaydet }
+                </button>
+                @if (store.documentId() !== null) {
+                  <button type="button" class="btn btn-danger-ghost" (click)="store.requestCancel()">Taslağı iptal et</button>
+                }
+              </div>
+            }
+          </aside>
+        </div>
+
+        @if (store.editable()) {
+          <div class="sticky-act">
+            <button type="button" class="btn btn-secondary" [attr.aria-disabled]="store.pending() ? 'true' : null" (click)="onSave()">Kaydet</button>
+            <button type="button" class="btn btn-primary" [attr.aria-disabled]="store.blockReason() || store.pending() ? 'true' : null" (click)="onPost()">Kesinleştir…</button>
+          </div>
+        }
+      }
+    }
+  }
+</main>
+
+@if (store.postDialog(); as dialog) {
+  <app-confirm-post-dialog [documentId]="store.documentId() ?? 0" [summary]="postSummary()" [dialog]="dialog"
+    (confirm)="store.confirmPost()" (dismiss)="store.closePostDialog()" />
+}
+@if (store.cancelOpen()) {
+  <app-cancel-draft-dialog [busy]="store.pending() === 'cancel'" [unsaved]="store.dirty()" (confirm)="store.confirmCancel()" (dismiss)="store.closeCancelDialog()" />
+}

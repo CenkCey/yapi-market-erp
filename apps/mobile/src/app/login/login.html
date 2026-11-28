@@ -1,0 +1,38 @@
+<ion-content>
+  <main class="screen login">
+    <div class="brand">
+      <div class="logo" aria-hidden="true">YM</div>
+      <div>
+        <h1 class="s24 b">Yapı Market</h1>
+        <p class="s17 muted">Mağaza terminali</p>
+      </div>
+    </div>
+
+    <form class="login-form" (ngSubmit)="submit()" autocomplete="off">
+      @if (!serverConfigured) {
+        <p class="banner banner-warn" role="alert">
+          Sunucu adresi ayarlanmamış. Uygulama yapılandırmasında geçerli bir https adresi tanımlanmalı; giriş yapılamaz.
+        </p>
+      }
+      <div>
+        <label class="lbl" for="userName">Kullanıcı adı</label>
+        <input class="inp-text" id="userName" name="userName" type="text" autocomplete="username" autocapitalize="none" autocorrect="off"
+               spellcheck="false" enterkeyhint="next" [(ngModel)]="userName" [disabled]="busy() || !serverConfigured" />
+      </div>
+      <div>
+        <label class="lbl" for="password">Şifre</label>
+        <input class="inp-text" id="password" name="password" type="password" autocomplete="current-password" enterkeyhint="go"
+               [(ngModel)]="password" [disabled]="busy() || !serverConfigured" />
+      </div>
+
+      @if (error(); as message) {
+        <p class="banner banner-error" role="alert">{{ message }}</p>
+      }
+
+      <button type="submit" class="act" [disabled]="busy() || !serverConfigured">
+        <span>{{ busy() ? 'Giriş yapılıyor…' : 'Giriş yap' }}</span><svg icon="arrow"></svg>
+      </button>
+      <p class="s17 muted note">Oturum bu cihazda güvenle saklanır.</p>
+    </form>
+  </main>
+</ion-content>

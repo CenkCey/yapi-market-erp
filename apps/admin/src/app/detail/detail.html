@@ -1,0 +1,158 @@
+<section class="page">
+  <a class="btn-back" routerLink="/talepler">← Taleplere dön</a>
+
+  @if (loading()) {
+    <div aria-busy="true" aria-label="Yükleniyor">
+      <div class="skeleton"></div><div class="skeleton"></div><div class="skeleton"></div>
+    </div>
+  } @else if (notFound()) {
+    <div class="empty-state">
+      <h1 tabindex="-1">Talep bulunamadı.</h1>
+      <p class="muted">Bağlantı hatalı olabilir.</p>
+      <a routerLink="/talepler">Taleplere dön</a>
+    </div>
+  } @else if (loadError(); as le) {
+    <div class="alert alert-error" role="alert">
+      Talep yüklenemedi. Tekrar deneyin.
+      <button type="button" class="btn btn-secondary" (click)="load()">Tekrar dene</button>
+      @if (le.trace) { <span class="muted">Kod: {{ le.trace }}</span> }
+    </div>
+  } @else if (detail(); as d) {
+    <div class="page-head">
+      <div>
+        <h1 tabindex="-1" class="clamp">{{ d.title }}</h1>
+        <p class="muted"><span class="mono">#{{ d.number }}</span> · {{ c.categoryLabel(d.category) }} · <time [attr.datetime]="d.createdAt">{{ c.fmtDateTime(d.createdAt) }}</time></p>
+      </div>
+      <div class="head-badges">
+        <span [class]="'badge badge-' + (c.STATUS_TONE[d.status] ?? 'neutral')"><span aria-hidden="true">{{ c.STATUS_ICON[d.status] ?? '•' }}</span> {{ c.statusLabel(d.status) }}</span>
+        <span [class]="'prio prio-' + d.priority.toLowerCase()">Öncelik: <span aria-hidden="true">{{ c.PRIORITY_GLYPH[d.priority] ?? '' }} </span>{{ c.priorityLabel(d.priority) }}</span>
+      </div>
+    </div>
+    @if (d.status !== 'IN_PROGRESS') {
+    <p class="banner"><span aria-hidden="true">{{ c.STATUS_ICON[d.status] ?? '•' }}</span> {{ c.BANNER[d.status] ?? '' }}</p>
+    }
+    <details class="privacy-note">
+      <summary><span aria-hidden="true">ⓘ </span>Gizlilik notu</summary>
+      Müşteri yazdığı metne kişisel veya ticari bilgi koymuş olabilir. Yanıtınızda bu bilgileri tekrarlamayın; kopyalamayın.
+    </details>
+
+    <div class="sr-only" role="status" aria-live="polite">{{ live() }}</div>
+    <div #alertBox tabindex="-1" role="alert" class="alert-slot">
+      @if (alert(); as a) {
+        <div [class]="'alert alert-' + a.kind">
+          {{ a.text }}
+          @if (a.retry; as r) { <button type="button" class="btn btn-secondary" (click)="r.run()">{{ r.label }}</button> }
+          @if (a.trace) { <span class="muted"> Kod: {{ a.trace }}</span> }
+        </div>
+      }
+    </div>
+    @if (pollFailures() >= 3) { <p class="muted small">Güncellemeler alınamıyor, yeniden deneniyor.</p> }
+
+    <div class="detail-cols">
+      <div class="thread-col">
+        <ol class="thread" aria-label="Mesajlar" tabindex="0">
+          @for (e of entries(); track e.kind + e.id) {
+            @if (e.kind === 'msg') {
+              <li [class]="'bubble ' + (e.tag === 'Müşteri' ? 'left' : 'right')">
+                <span class="sr-only">{{ e.name }}, {{ c.fmtDateTime(e.at) }}:</span>
+                <span class="meta" aria-hidden="true">{{ e.name }}@if (e.tag) { <span class="tag">{{ e.tag }}</span> }</span>
+                <!-- Interpolation only: plain text, never linkified, never HTML. -->
+                <p class="body">{{ e.body }}</p>
+                <time class="at" [attr.datetime]="e.at">{{ c.fmtDateTime(e.at) }}</time>
+              </li>
+            } @else {
+              <li class="evt">{{ e.text }} · {{ e.actor }} · <time [attr.datetime]="e.at">{{ c.fmtDateTime(e.at) }}</time></li>
+            }
+          }
+        </ol>
+
+        @if (lostDraft(); as lost) {
+          <details class="lost-draft" open>
+            <summary>Yazdığınız metin</summary>
+            <p class="body">{{ lost }}</p>
+            <button type="button" class="btn btn-secondary" (click)="copy(lost)">Metni kopyala</button>
+          </details>
+        }
+
+        @if (!closed()) {
+          <form class="composer" (submit)="$event.preventDefault(); send()">
+            <label for="reply">Yanıtınız</label>
+            <p class="muted small">Müşteriye görünür: bu metni ve görünen adınızı müşteri görür.</p>
+            <textarea id="reply" rows="4" maxlength="4000" [value]="draft()" (input)="draft.set($any($event.target).value)" (keydown)="onKey($event)"></textarea>
+            @if (draft().length >= 3600) { <p class="muted small">{{ draft().length }} / 4000</p> }
+            @if (c.transitionsFrom(d.status).length) {
+              <label for="follow">Gönderdikten sonra durum</label>
+              <select id="follow" [value]="followUp()" (change)="followUp.set($any($event.target).value)">
+                <option value="">Durumu değiştirme</option>
+                @for (t of c.transitionsFrom(d.status); track t.to) { <option [value]="t.to" [selected]="followUp() === t.to">{{ c.statusLabel(t.to) }}</option> }
+              </select>
+            }
+            <button type="submit" class="btn btn-primary" [attr.aria-disabled]="busy() || !draft().trim()">{{ busy() ? 'Gönderiliyor…' : 'Gönder' }}</button>
+            @if (!draft().trim() && !busy()) { <span class="muted small">Göndermek için yanıt yazın.</span> }
+          </form>
+        }
+      </div>
+
+      <aside class="side-col" aria-label="İşlemler ve özet">
+        <section class="side-sec">
+          <h2 #statusHeading tabindex="-1">İşlemler</h2>
+          @if (closed()) {
+            <p class="muted">Bu talep kapalı. Değişiklik yapılamaz.</p>
+          } @else {
+            <h3>Durum: {{ c.statusLabel(d.status) }}</h3>
+            <div class="stack">
+              @for (t of c.transitionsFrom(d.status); track t.to) {
+                <button type="button" class="btn btn-secondary block-btn" [attr.aria-disabled]="busy()" (click)="!busy() && changeStatus(t.to, t.label)">{{ busy() ? 'Kaydediliyor…' : t.label }}</button>
+              }
+            </div>
+            <h3>Öncelik</h3>
+            <div class="seg-control" role="group" aria-label="Öncelik">
+              @for (p of priorities; track p) {
+                <button type="button" class="seg" [class.on]="d.priority === p" [attr.aria-pressed]="d.priority === p" [attr.aria-disabled]="busy() || d.priority === p"
+                  (click)="!busy() && changePriority(p)">@if (d.priority === p) { <span aria-hidden="true">✓ </span> }{{ c.priorityLabel(p) }}</button>
+              }
+            </div>
+          }
+        </section>
+
+        <section class="side-sec">
+          <h2>Özet</h2>
+          <dl>
+            <dt>Talep eden</dt><dd>{{ d.requesterDisplayName }}</dd>
+            <dt>Rolleri</dt>
+            <dd>@for (r of d.requesterRoles; track r) { <span class="chip">{{ r }}</span> } @empty { – }</dd>
+          </dl>
+          <p class="muted small">Müşteri tarafı (anlık görüntü): talep gönderildiği andaki bilgi.</p>
+          <dl>
+            <dt>Tür</dt><dd>{{ c.categoryLabel(d.category) }}</dd>
+            <dt>Açılış</dt><dd>{{ c.fmtDateTime(d.createdAt) }}</dd>
+            <dt>Son hareket</dt><dd>{{ c.fmtDateTime(d.updatedAt) }}</dd>
+            <dt>Yaş</dt><dd>{{ c.relative(d.createdAt) }}</dd>
+          </dl>
+        </section>
+
+        <section class="side-sec">
+          <h2>Zaman çizgisi</h2>
+          <ol class="timeline">
+            @for (e of timeline(); track e.id) {
+              <li>{{ e.text }}<br /><span class="muted small">{{ e.actor }} ({{ e.tag }}) · {{ c.fmtDateTime(e.at) }}</span></li>
+            } @empty { <li class="muted">Henüz hareket yok.</li> }
+          </ol>
+        </section>
+
+        <details class="side-sec">
+          <summary>Teknik bilgi</summary>
+          <dl>
+            <dt>Uygulama</dt><dd>{{ d.clientChannel === 'mobile' ? 'mobil' : d.clientChannel }}</dd>
+            @if (d.appVersion) { <dt>Sürüm</dt><dd>{{ d.appVersion }}</dd> }
+            @if (d.route) { <dt>Sayfa</dt><dd>{{ d.route }}</dd> }
+            @if (d.lastTraceId) {
+              <dt>Son hata kodu</dt>
+              <dd>{{ d.lastTraceId }} <button type="button" class="btn btn-secondary" (click)="copy(d.lastTraceId)">Kodu kopyala</button></dd>
+            }
+          </dl>
+        </details>
+      </aside>
+    </div>
+  }
+</section>

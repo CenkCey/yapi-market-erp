@@ -1,0 +1,371 @@
+<main id="main">
+  <a class="back-link" routerLink="/stok/ikmal"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M15 6l-6 6 6 6" /></svg>İkmal talepleri</a>
+
+  @switch (state()) {
+    @case ('loading') {
+      <div class="glass-card table-card fit" role="status" aria-busy="true" aria-label="Talep yükleniyor"><div class="skeleton" aria-hidden="true"><span class="skel"></span><span class="skel"></span><span class="skel"></span></div></div>
+    }
+    @case ('error') {
+      <h1 class="sr-only">İkmal talebi</h1>
+      @if (failure()?.kind === 'notFound') {
+        <div class="glass-card table-card fit">
+          <div class="empty-state">
+            <span class="empty-ico" aria-hidden="true"><svg class="ico" viewBox="0 0 24 24"><path d="M3 20h18M5 20V9h14v11M5 14.5h14M9 9V5.5h6V9" /></svg></span>
+            <p class="empty-title">Talep bulunamadı.</p>
+            <a class="btn btn-text" routerLink="/stok/ikmal">İkmal taleplerine dön</a>
+          </div>
+        </div>
+      } @else {
+      <div class="alert alert-error" role="alert">
+        <svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18z" /><path d="M12 8v5M12 16.5v.01" /></svg>
+        @if (failure()?.kind === 'forbidden') { <strong>Yetkiniz yok.</strong> Talebi görüntüleme izniniz bulunmuyor. }
+        @else {
+          <span><strong>Talep yüklenemedi.</strong> {{ failure()?.message }}</span>
+          @if (failure()?.kind !== 'unauthenticated') { <button type="button" class="btn btn-text" (click)="load()">Tekrar dene</button> }
+        }
+        <a class="btn btn-text" routerLink="/stok/ikmal">İkmal taleplerine dön</a>
+      </div>
+      }
+    }
+    @default {
+      @if (req(); as r) {
+        <header class="page-head">
+          <h1 id="r-h1" tabindex="-1">İkmal talebi #{{ r.replenishmentRequestId }} <app-replenishment-status [status]="r.status" /></h1>
+          <p class="page-sub">{{ r.productFamilyName }} · {{ r.sku }}</p>
+        </header>
+
+        @if (flashMsg(); as f) { @if (r.status !== 'CANCELLED') { <div [class]="'alert ' + f.cls" role="status">{{ f.text }}</div> } }
+
+        <div class="repl-banner" [attr.role]="notice()?.cls === 'alert-warn' || notice()?.cls === 'alert-error' ? 'alert' : 'status'">
+          @if (notice(); as n) { <div [class]="'alert ' + n.cls"><div class="alert-body"><span>{{ n.text }}</span></div></div> }
+          @if (readOnlyCreated()) {
+            <div class="alert alert-info"><div class="alert-body"><b>Depo hazırlığı bekleniyor</b><span>Bu talep henüz hazırlanmadı. Miktarı ikmal yetkisi olan kullanıcılar değiştirebilir.</span></div></div>
+          } @else if (lockedBanner()) {
+            <div class="alert alert-info"><div class="alert-body"><b>Miktar değiştirilemez</b><span>Depo hazırlığı başladı; miktar bu aşamadan sonra değiştirilemez. Kalan miktar yalnızca yetkili kullanıcı tarafından iptal edilebilir.</span></div></div>
+          } @else if (r.status === 'CANCELLED') {
+            <div class="alert alert-info"><div class="alert-body">
+              <b>Talep iptal edildi</b>
+              @if (r.cancelledAt) { <span class="alert-meta">{{ r.cancelledBy?.displayName ?? 'Sistem' }} · {{ formatDateTime(r.cancelledAt) }}</span> }
+              @if (r.cancelReason) { <span class="note-wrap">Neden: {{ r.cancelReason }}</span> }
+            </div></div>
+          } @else if (unknownStatus()) {
+            <div class="alert alert-info"><div class="alert-body"><b>Durum: {{ r.status }}</b></div></div>
+          }
+        </div>
+
+        <div class="repl-layout">
+          <div class="repl-main">
+            <section class="glass-card repl-card" aria-labelledby="rq-h">
+              <div class="card-head"><div><h2 id="rq-h">Talep</h2></div></div>
+              <div class="card-body">
+                <p class="repl-hero"><span class="repl-qty">{{ formatQuantity(r.quantity) }}</span> {{ r.unit.code }}</p>
+                @if (r.quantity !== r.initialQuantity) { <p class="muted">Başlangıç: {{ formatQuantity(r.initialQuantity) }} {{ r.unit.code }}</p> }
+                <dl class="repl-facts">
+                  <div>
+                    <dt>Ürün</dt>
+                    <dd><a [routerLink]="['/urunler', r.variantId]">{{ r.productFamilyName }}</a> <span class="code repl-sku muted">{{ r.sku }}</span>
+                      @if (!r.isActive) { <span class="badge badge-off">Pasif</span> <span class="muted">Pasif varyant için talep açık kalabilir.</span> }</dd>
+                  </div>
+                  <div><dt>Varyant No</dt><dd class="code">{{ r.variantId }}</dd></div>
+                  <div><dt>Oluşturma</dt><dd><time [attr.datetime]="r.createdAt">{{ formatDateTime(r.createdAt) }}</time></dd></div>
+                </dl>
+                @if (r.mayNoLongerBeNeeded) {
+                  <div class="alert alert-warn" role="status"><div class="alert-body"><b>Bu talep artık gerekmeyebilir</b><span>Ürün pasif ya da raf stoğu (yoldakiler dahil) şu an minimumun üzerinde. Hazırlamadan önce kontrol edin.@if (hasEdit()) { İhtiyaç kalmadıysa talebi iptal edebilirsiniz. }</span></div></div>
+                }
+              </div>
+              @if (canAct()) {
+                <div class="card-foot">
+                  <span class="muted repl-foot-note">Depo hazırlığı başlayana kadar değiştirilebilir.</span>
+                  <button type="button" class="btn btn-danger-ghost bordered" (click)="open('cancel')">Talebi iptal et</button>
+                  <button type="button" class="btn btn-primary" (click)="open('edit')">Miktarı değiştir</button>
+                </div>
+              } @else if (r.status === 'SHIPPED' && hasReceive() && transitCount() > 0) {
+                <div class="card-foot"><a class="btn btn-text" href="#sevkler" (click)="goSevkler($event)">Yoldaki sevkleri teslim al</a></div>
+              }
+            </section>
+
+            @if (showFulfil()) {
+              <section class="glass-card repl-card repl-fulfil" aria-labelledby="rf-h">
+                <div class="card-head"><div>
+                  <h2 id="rf-h">Depo hazırlığı</h2>
+                  @if (r.preparedAt) { <p class="sub muted">Hazırlık: {{ r.preparedBy?.displayName ?? 'Sistem' }} · <time [attr.datetime]="r.preparedAt">{{ formatDateTime(r.preparedAt) }}</time></p> }
+                </div></div>
+                <div class="card-body">
+                  @if (r.status !== 'CREATED') {
+                    <div class="repl-progress">
+                      <dl class="stats" [class.five]="showCancelledTile()">
+                        <div><dt>Miktar</dt><dd>{{ formatQuantity(r.quantity) }} <span class="muted">{{ r.unit.code }}</span></dd></div>
+                        <div><dt><span class="sw sw-res" aria-hidden="true"></span>Rezerve</dt><dd>{{ formatQuantity(r.reserved) }} <span class="muted">{{ r.unit.code }}</span></dd></div>
+                        <div><dt><span class="sw sw-ship" aria-hidden="true"></span>Sevk edilen</dt><dd>{{ formatQuantity(r.shipped) }} <span class="muted">{{ r.unit.code }}</span></dd></div>
+                        @if (showCancelledTile()) { <div><dt><span class="sw sw-cancel" aria-hidden="true"></span>İptal edilen</dt><dd>{{ formatQuantity(r.cancelled) }} <span class="muted">{{ r.unit.code }}</span></dd></div> }
+                        <div><dt>Kalan</dt><dd>{{ formatQuantity(r.remaining) }} <span class="muted">{{ r.unit.code }}</span></dd></div>
+                      </dl>
+                      <p class="sr-only">{{ formatQuantity(r.quantity) }} {{ r.unit.code }} istendi: {{ formatQuantity(r.shipped) }} sevk edildi, {{ formatQuantity(r.reserved) }} rezerve, {{ formatQuantity(r.remaining) }} kaldı@if (hasCancelled()) { , {{ formatQuantity(r.cancelled) }} iptal edildi }.</p>
+                      <div class="bar" aria-hidden="true">@if (bars().shipped > 0) { <span class="seg seg-ship" [style.width.%]="bars().shipped"></span> }@if (bars().reserved > 0) { <span class="seg seg-res" [style.width.%]="bars().reserved"></span> }@if (bars().cancelled > 0) { <span class="seg seg-cancel" [style.width.%]="bars().cancelled"></span> }</div>
+                      @if ((r.status === 'PREPARING' || r.status === 'PARTIALLY_SHIPPED') && uncovered(); as u) {
+                        <p class="uncovered">Kalan miktarın {{ formatQuantity(u) }} {{ r.unit.code }} kısmı henüz ayrılmadı (depo stoğu yetmedi).</p>
+                      }
+                    </div>
+                  }
+                  <p class="fulfil-line">
+                    @switch (r.status) {
+                      @case ('CREATED') { Depo hazırlığı başlamadı. Hazırla ile bu talep için depo stoğu ayrılır. }
+                      @case ('PREPARING') { Hazırlanıyor: {{ formatQuantity(r.reserved) }} {{ r.unit.code }} ayrıldı, sevke hazır. }
+                      @case ('ON_HOLD') { Beklemede. Rezerv serbest bırakıldı.@if (toNum(r.shipped) > 0) { {{ formatQuantity(r.shipped) }} {{ r.unit.code }} daha önce sevk edildi. } }
+                      @case ('PARTIALLY_SHIPPED') { {{ formatQuantity(r.shipped) }} {{ r.unit.code }} sevk edildi, {{ formatQuantity(r.remaining) }} {{ r.unit.code }} kaldı.@if (toNum(r.reserved) === 0) { Rezerve stok yok. Depoya stok girince Hazırla ile ayırın. } }
+                      @case ('SHIPPED') { Tamamı sevk edildi. Yoldaki {{ transitCount() }} sevk rafta sayılıp teslim alınmayı bekliyor. }
+                      @case ('COMPLETED') { Talep tamamlandı. {{ formatQuantity(receivedSum()) }} {{ r.unit.code }} rafa ulaştı.@if (hasCancelled()) { {{ formatQuantity(r.cancelled) }} {{ r.unit.code }} iptal edildi. }@if (discCount() > 0) { Açık fark: {{ formatQuantity(discSum()) }} {{ r.unit.code }}, yönetici çözümü bekliyor. } }
+                    }
+                  </p>
+                  @if (r.status === 'ON_HOLD' && holdReason()) { <p class="sub muted note-wrap">Neden: {{ holdReason() }}</p> }
+                  @if (fulfilNotice(); as fn) {
+                    <div [class]="'alert ' + fn.cls" role="alert">
+                      <span>{{ fn.text }}</span>
+                      @if (fn.stockLink) { <a [routerLink]="['/urunler', r.variantId]">Varyant stoğunu gör</a> }
+                    </div>
+                  }
+                </div>
+                @if (actions(); as a) {
+                  @if (a.start || a.prepare || a.hold || a.ship || canRemainder()) {
+                    <div class="card-foot action-bar" [attr.aria-disabled]="busy() ? 'true' : null" [attr.inert]="busy() ? '' : null">
+                      <span class="muted repl-foot-note">
+                        @if (a.start) { Başladıktan sonra miktar değiştirilemez. }
+                        @else if (r.status === 'ON_HOLD') { Beklemeden çıkar ve depo stoğu ayır. }
+                        @else if (a.hold) { Beklemeye almak rezervi serbest bırakır; sevk edilenler kalır. }
+                        @if (canRemainder()) { Kalanı iptal etmek rezervi serbest bırakır; sevk edilenler kalır. }
+                      </span>
+                      @if (canRemainder()) { <button type="button" class="btn bordered" (click)="open('remainder')">Kalanı iptal et</button> }
+                      @if (a.prepare && a.prepare !== 'Hazırla') { <button type="button" class="btn bordered" (click)="prepare()">{{ busy() === 'prepare' ? 'Hazırlanıyor…' : a.prepare }}</button> }
+                      @if (a.hold) { <button type="button" class="btn bordered" (click)="open('hold')">Beklemeye al</button> }
+                      @if (a.ship) { <button type="button" class="btn btn-primary" (click)="open('ship')">Sevk et</button> }
+                      @if (a.prepare === 'Hazırla') { <button type="button" class="btn btn-primary" (click)="prepare()">{{ busy() === 'prepare' ? 'Hazırlanıyor…' : 'Hazırla' }}</button> }
+                      @if (a.start) { <button type="button" class="btn btn-primary" (click)="open('start')">Hazırla</button> }
+                    </div>
+                  }
+                }
+              </section>
+            }
+
+            @if (r.shipments.length > 0) {
+              <section class="glass-card repl-card" id="sevkler" aria-labelledby="rs-h">
+                <div class="card-head"><div>
+                  <h2 id="rs-h">Sevkler <span class="badge-count">{{ r.shipments.length }}</span></h2>
+                  <p class="sub muted">Toplam sevk edilen: {{ formatQuantity(r.shipped) }} {{ r.unit.code }} · Teslim alınan: {{ formatQuantity(receivedSum()) }} {{ r.unit.code }} · <a [routerLink]="['/stok/teslimler']" [queryParams]="{ talep: r.replenishmentRequestId, durum: 'tumu' }">Teslimler sayfasında gör</a></p>
+                </div></div>
+                <div class="table-wrap">
+                  <table class="grid cards ship-grid">
+                    <caption class="sr-only">Sevkler</caption>
+                    <thead><tr><th scope="col">Sevk #</th><th scope="col" class="num">Miktar</th><th scope="col" class="num">Sayılan</th>@if (showDiscCol()) { <th scope="col" class="num">Fark</th> }<th scope="col">Durum</th><th scope="col">Sevk eden</th><th scope="col">Zaman</th><th scope="col"><span class="sr-only">Eylem</span></th></tr></thead>
+                    <tbody>
+                      @for (s of r.shipments; track s.shipmentId) {
+                        <tr [id]="'sevk-' + s.shipmentId" [class.is-new]="highlight() === s.shipmentId">
+                          <td class="c-full"><span class="row-title">#{{ s.shipmentId }}</span></td>
+                          <td class="num" data-l="Miktar">{{ formatQuantity(s.quantity) }} {{ r.unit.code }}</td>
+                          <td class="num" data-l="Sayılan">{{ s.receivedQuantity === null ? '-' : formatQuantity(s.receivedQuantity) + ' ' + r.unit.code }}</td>
+                          @if (showDiscCol()) { <td class="num" data-l="Fark">{{ toNum(s.discrepancyQuantity ?? '0') > 0 ? formatQuantity(s.discrepancyQuantity ?? '0') + ' ' + r.unit.code : '-' }}</td> }
+                          <td data-l="Durum"><app-shipment-status [status]="s.status" /></td>
+                          <td data-l="Sevk eden">{{ s.shippedBy.displayName }}</td>
+                          <td class="cell-muted" data-l="Zaman"><time [attr.datetime]="s.shippedAt">{{ formatDateTime(s.shippedAt) }}</time></td>
+                          <td class="num" data-l="Eylem">
+                            @if (s.status === 'IN_TRANSIT' && hasReceive()) {
+                              <button type="button" class="btn btn-primary btn-sm" [disabled]="opening() !== null" [attr.aria-label]="'Sevk #' + s.shipmentId + ' teslim al, ' + r.productFamilyName" (click)="openShip(s.shipmentId, 'receive')">Teslim al</button>
+                            } @else if (s.status === 'DISCREPANCY') {
+                              @if (hasResolve()) { <button type="button" class="btn btn-primary btn-sm" [disabled]="opening() !== null" [attr.aria-label]="'Sevk #' + s.shipmentId + ' farkı çöz, ' + r.productFamilyName" (click)="openShip(s.shipmentId, 'resolve')">Farkı çöz</button> }
+                              @else { <span class="muted">Yönetici bekleniyor</span> }
+                            }
+                          </td>
+                        </tr>
+                        @if (s.status === 'RESOLVED' && resolved()[s.shipmentId]; as rs) {
+                          <tr class="res-line"><td colspan="9">{{ rs.resolution === 'WRITE_OFF' ? 'Zayi yazıldı' : 'Depoya iade' }}: {{ rs.resolutionReason }} · {{ rs.resolvedBy?.displayName }} · @if (rs.resolvedAt) { {{ formatDateTime(rs.resolvedAt) }} }</td></tr>
+                        }
+                      }
+                    </tbody>
+                  </table>
+                </div>
+                @if (discCount() > 0) { <div class="alert alert-warn card-note" role="status">{{ discCount() }} sevkte fark var. Yönetici çözene kadar bu miktar Yolda stoğunda bekler.</div> }
+                @else if (hasTransit()) { <p class="muted card-note">Yoldaki sevkler rafta sayılıp teslim alınınca raf stoğu artar.</p> }
+              </section>
+            }
+
+            <section class="glass-card repl-card" aria-labelledby="rt-h">
+              <div class="card-head"><div><h2 id="rt-h">Tetikleyici</h2></div></div>
+              <div class="card-body">
+                <p class="repl-why">
+                  @if (atMinimum()) { Raf stoğu minimuma (<strong>{{ formatQuantity(r.shelfMinimumAtTrigger) }}</strong>) ulaştı. }
+                  @else { Raf stoğu <strong>{{ formatQuantity(r.shelfQuantityAtTrigger) }}</strong> iken, minimum <strong>{{ formatQuantity(r.shelfMinimumAtTrigger) }}</strong> değerinin altına düştü. }
+                </p>
+                <div class="repl-meter" aria-hidden="true"><span class="repl-meter-fill" [style.width.%]="meterPct()"></span></div>
+                <dl class="repl-facts">
+                  <div><dt>Tetikleyici</dt><dd><span class="badge-count badge-loc">{{ triggerLabel(r.triggerType) }}</span></dd></div>
+                  <div>
+                    <dt>Kaynak belge</dt>
+                    <dd>
+                      @let ref = triggerRef(r.triggerType, r.triggerReferenceId);
+                      @if (ref.link) { <a [routerLink]="ref.link">{{ ref.text }}</a> } @else { <span [class.muted]="r.triggerReferenceId === null">{{ ref.text }}</span> }
+                    </dd>
+                  </div>
+                  <div><dt>Raf stoğu (yoldaki dahil)</dt><dd class="num">{{ formatQuantity(r.shelfQuantityAtTrigger) }} {{ r.unit.code }}</dd></div>
+                  <div><dt>Minimum</dt><dd class="num">{{ formatQuantity(r.shelfMinimumAtTrigger) }} {{ r.unit.code }}</dd></div>
+                  <div><dt>Talep miktarı politikadan</dt><dd class="num">{{ formatQuantity(r.initialQuantity) }} {{ r.unit.code }}</dd></div>
+                </dl>
+                <p class="muted">Talep stok hareketi oluşturmaz; yalnızca ikmal planıdır.</p>
+              </div>
+            </section>
+          </div>
+
+          <aside>
+            <section class="glass-card repl-card" aria-labelledby="rh-h">
+              <div class="card-head"><div><h2 id="rh-h">Geçmiş</h2></div></div>
+              <ol class="timeline">
+                @for (ev of events(); track ev.eventId) {
+                  <li>
+                    <strong>
+                      @switch (ev.type) {
+                        @case ('CREATED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 5v14M5 12h14" /></svg>Talep oluşturuldu }
+                        @case ('QUANTITY_CHANGED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 20l1-4L16 5l3 3L8 19z" /></svg>Miktar değiştirildi }
+                        @case ('CANCELLED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg>Talep iptal edildi }
+                        @case ('PREPARATION_STARTED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5l11 7-11 7z" /></svg>Hazırlık başladı }
+                        @case ('RESERVATION_CHANGED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l9 5-9 5-9-5zM3 13l9 5 9-5" /></svg>Rezerv güncellendi }
+                        @case ('PUT_ON_HOLD') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M9 5v14M15 5v14" /></svg>Beklemeye alındı }
+                        @case ('SHIPPED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M3 6h11v10H3zM14 10h4l3 3v3h-7M7 18.5a1.5 1.5 0 1 0 0 .01M17 18.5a1.5 1.5 0 1 0 0 .01" /></svg>Sevk edildi }
+                        @case ('COMPLETED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM8 12.5l3 3 5-6" /></svg>Talep tamamlandı }
+                        @case ('REMAINDER_CANCELLED') { <svg class="ico ev-ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3a9 9 0 1 0 0 18 9 9 0 0 0 0-18zM5.6 18.4l12.8-12.8" /></svg>Kalan iptal edildi }
+                        @default { {{ ev.type }} }
+                      }
+                    </strong>
+                    <span class="muted">
+                      @if (ev.actor) { {{ ev.actor.displayName }} } @else { <svg class="ico repl-gear" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 9a3 3 0 1 0 0 6 3 3 0 0 0 0-6zM12 3v3M12 18v3M3 12h3M18 12h3M5.6 5.6l2.1 2.1M16.3 16.3l2.1 2.1M18.4 5.6l-2.1 2.1M7.7 16.3l-2.1 2.1" /></svg>Sistem }
+                      · <time [attr.datetime]="ev.occurredAt">{{ formatDateTime(ev.occurredAt) }}</time>
+                    </span>
+                    @if (ev.type === 'QUANTITY_CHANGED' && ev.oldQuantity && ev.newQuantity) {
+                      <span [attr.aria-label]="formatQuantity(ev.oldQuantity) + ' değerinden ' + formatQuantity(ev.newQuantity) + ' değerine'">{{ formatQuantity(ev.oldQuantity) }} → {{ formatQuantity(ev.newQuantity) }} {{ r.unit.code }}</span>
+                    } @else if (ev.type === 'CREATED' && ev.newQuantity) {
+                      <span>{{ formatQuantity(ev.newQuantity) }} {{ r.unit.code }} istendi</span>
+                    } @else if (ev.type === 'CANCELLED' && r.cancelReason) {
+                      <span class="note-wrap">Neden: {{ r.cancelReason }}</span>
+                    } @else if (ev.type === 'PREPARATION_STARTED' && ev.newQuantity) {
+                      <span>{{ toNum(ev.newQuantity) > 0 ? formatQuantity(ev.newQuantity) + ' ' + r.unit.code + ' ayrıldı' : 'Stok ayrılamadı' }}</span>
+                    } @else if (ev.type === 'RESERVATION_CHANGED' && ev.oldQuantity && ev.newQuantity) {
+                      <span [attr.aria-label]="formatQuantity(ev.oldQuantity) + ' değerinden ' + formatQuantity(ev.newQuantity) + ' değerine'">{{ formatQuantity(ev.oldQuantity) }} → {{ formatQuantity(ev.newQuantity) }} {{ r.unit.code }}</span>
+                    } @else if (ev.type === 'PUT_ON_HOLD' && ev.reason) {
+                      <span class="note-wrap">Neden: {{ ev.reason }}</span>
+                    } @else if (ev.type === 'REMAINDER_CANCELLED' && ev.newQuantity) {
+                      <span class="note-wrap">{{ formatQuantity(ev.newQuantity) }} {{ r.unit.code }}@if (ev.reason) { · Neden: {{ ev.reason }} }</span>
+                    } @else if (ev.type === 'SHIPPED' && ev.newQuantity) {
+                      <span>{{ formatQuantity(ev.newQuantity) }} {{ r.unit.code }}@if (ev.shipmentId) { · <a [href]="'#sevk-' + ev.shipmentId" (click)="goShipment($event, ev.shipmentId)">Sevk #{{ ev.shipmentId }}</a> }</span>
+                    }
+                  </li>
+                }
+              </ol>
+            </section>
+          </aside>
+        </div>
+
+        @if (shipDlg(); as d) { <app-ship-dialog [shipment]="d.s" [mode]="d.mode" (finished)="onShipFinished($event)" /> }
+
+        @if (dialog(); as kind) {
+          <div class="modal-scrim">
+            <div class="modal modal-sm" role="dialog" aria-modal="true" aria-labelledby="d-title" appModal [busy]="busy() !== null" (dismissed)="dialog.set(null)">
+              <div class="modal-head">
+                <h2 id="d-title">@switch (kind) {
+                  @case ('edit') { Miktarı değiştir }
+                  @case ('start') { Hazırlık başlatılsın mı? }
+                  @case ('hold') { Talep #{{ r.replenishmentRequestId }} beklemeye alınsın mı? }
+                  @case ('ship') { Sevk et }
+                  @case ('remainder') { Talep #{{ r.replenishmentRequestId }} kalan miktarı iptal edilsin mi? }
+                  @default { Talep #{{ r.replenishmentRequestId }} iptal edilsin mi? }
+                }</h2>
+                <button type="button" class="btn btn-close" aria-label="Kapat" [disabled]="busy() !== null" (click)="dialog.set(null)"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M18 6L6 18" /></svg></button>
+              </div>
+              @if (kind === 'edit') {
+                <p class="muted">#{{ r.replenishmentRequestId }} · {{ r.productFamilyName }}</p>
+                <div class="field">
+                  <label for="q-in">Yeni miktar</label>
+                  <span class="qty-box">
+                    <input id="q-in" data-autofocus type="text" autocomplete="off" [attr.inputmode]="r.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" [value]="qtyText()"
+                      [attr.aria-invalid]="qtyError() || fieldError() ? 'true' : null" aria-describedby="q-help q-err"
+                      (input)="qtyText.set($any($event.target).value); fieldError.set(null)" (keydown.enter)="confirm()" />
+                    <span class="qty-unit" aria-hidden="true">{{ r.unit.code }}</span>
+                  </span>
+                  <p id="q-help" class="helper">{{ unchanged() ? 'Miktar değişmedi.' : 'Şu an: ' + formatQuantity(r.quantity) + ' ' + r.unit.code + ' · Başlangıç: ' + formatQuantity(r.initialQuantity) + ' ' + r.unit.code }}</p>
+                  <p id="q-err" class="field-error" role="alert">{{ qtyError() || fieldError() }}</p>
+                </div>
+              } @else if (kind === 'start') {
+                <p class="muted">#{{ r.replenishmentRequestId }} · {{ r.productFamilyName }}</p>
+                <p>Bu talep için depoda kullanılabilir stok ayrılır (en çok {{ formatQuantity(r.quantity) }} {{ r.unit.code }}). Başladıktan sonra raf tarafı miktarı değiştiremez ve talebi iptal edemez.</p>
+              } @else if (kind === 'ship') {
+                <p class="muted">#{{ r.replenishmentRequestId }} · {{ r.productFamilyName }}</p>
+                <div class="field">
+                  <label for="q-in">Sevk miktarı</label>
+                  <span class="qty-box">
+                    <input id="q-in" data-autofocus type="text" autocomplete="off" [attr.inputmode]="r.unit.allowsFractionalQuantity ? 'decimal' : 'numeric'" [value]="qtyText()"
+                      [attr.aria-invalid]="qtyError() || fieldError() ? 'true' : null" aria-describedby="q-help q-cons q-err"
+                      (input)="qtyText.set($any($event.target).value); fieldError.set(null)" (keydown.enter)="confirm()" />
+                    <span class="qty-unit" aria-hidden="true">{{ r.unit.code }}</span>
+                  </span>
+                  <p id="q-help" class="helper q-help-row"><span [hidden]="!!(qtyError() || fieldError())">En çok {{ formatQuantity(r.reserved) }} {{ r.unit.code }} sevk edilebilir (rezerve miktar).</span>
+                    <button type="button" class="btn btn-text" (click)="fillMax()">Tümünü sevk et ({{ formatQuantity(r.reserved) }})</button></p>
+                  <p id="q-cons" class="muted" aria-live="off">{{ consequence() }}</p>
+                  <p id="q-err" class="field-error" role="alert">{{ qtyError() || fieldError() }}</p>
+                </div>
+              } @else if (kind === 'hold') {
+                <p>@if (toNum(r.reserved) > 0) { Ayrılan {{ formatQuantity(r.reserved) }} {{ r.unit.code }} rezerv serbest bırakılır. }Sevk edilenler etkilenmez. Sonra Hazırla ile devam edebilirsiniz.</p>
+                <div class="field">
+                  <label for="r-in">Bekleme nedeni</label>
+                  <textarea id="r-in" data-autofocus rows="3" [attr.maxlength]="maxReason" [value]="reasonText()" [attr.aria-invalid]="fieldError() ? 'true' : null" aria-describedby="r-err"
+                    (input)="reasonText.set($any($event.target).value); fieldError.set(null)"></textarea>
+                  <span class="muted" aria-live="off">{{ reasonText().length }} / {{ maxReason }}</span>
+                  <p id="r-err" class="field-error" role="alert">{{ fieldError() }}</p>
+                  @if (toNum(r.reserved) > 0) { <p class="helper">Depo sayımı yapacaksanız önce talebi beklemeye alın.</p> }
+                  <div class="repl-presets">@for (p of holdPresets; track p) { <button type="button" class="btn btn-text" (click)="reasonText.set(p); fieldError.set(null)">{{ p }}</button> }</div>
+                </div>
+              } @else if (kind === 'remainder') {
+                <p class="muted">#{{ r.replenishmentRequestId }} · {{ r.productFamilyName }}</p>
+                <dl class="facts-strip">
+                  <div><dt>Miktar</dt><dd>{{ formatQuantity(r.quantity) }} {{ r.unit.code }}</dd></div>
+                  <div><dt>Sevk edilen</dt><dd>{{ formatQuantity(r.shipped) }} {{ r.unit.code }}</dd></div>
+                  <div><dt>Rezerve (serbest bırakılacak)</dt><dd>{{ formatQuantity(r.reserved) }} {{ r.unit.code }}</dd></div>
+                  <div class="warn"><dt>İptal edilecek</dt><dd><b>{{ formatQuantity(r.remaining) }} {{ r.unit.code }}</b></dd></div>
+                </dl>
+                <p class="muted">{{ remainderPreview() }} Bu işlem geri alınamaz.</p>
+                @if (discCount() > 0) { <p class="muted">Açık bir fark var; bu işlem onu etkilemez.</p> }
+                <div class="field">
+                  <label for="r-in">İptal nedeni</label>
+                  <textarea id="r-in" data-autofocus rows="3" [attr.maxlength]="maxReason" [value]="reasonText()" [attr.aria-invalid]="fieldError() ? 'true' : null" aria-describedby="r-err"
+                    (input)="reasonText.set($any($event.target).value); fieldError.set(null)"></textarea>
+                  <span class="muted" aria-live="off">{{ reasonText().length }} / {{ maxReason }}</span>
+                  <p id="r-err" class="field-error" role="alert">{{ fieldError() }}</p>
+                  <div class="repl-presets">@for (p of remainderPresets; track p) { <button type="button" class="btn btn-text" (click)="reasonText.set(p); fieldError.set(null)">{{ p }}</button> }</div>
+                </div>
+              } @else {
+                <p>Talep iptal edilir. Raf stoğu hâlâ minimumun altındaysa bir sonraki değerlendirmede yeni talep açılabilir. Bu işlem geri alınamaz.</p>
+                <div class="field">
+                  <label for="r-in">İptal nedeni</label>
+                  <textarea id="r-in" data-autofocus rows="3" [attr.maxlength]="maxReason" [value]="reasonText()" [attr.aria-invalid]="fieldError() ? 'true' : null" aria-describedby="r-err"
+                    (input)="reasonText.set($any($event.target).value); fieldError.set(null)"></textarea>
+                  <span class="muted" aria-live="off">{{ reasonText().length }} / {{ maxReason }}</span>
+                  <p id="r-err" class="field-error" role="alert">{{ fieldError() }}</p>
+                  <div class="repl-presets">@for (p of presets; track p) { <button type="button" class="btn btn-text" (click)="reasonText.set(p); fieldError.set(null)">{{ p }}</button> }</div>
+                </div>
+              }
+              @if (dialogError(); as de) { <div [class]="'alert ' + de.cls" role="alert">{{ de.text }}</div> }
+              <div class="modal-acts">
+                <button type="button" class="btn" [attr.data-autofocus]="kind === 'start' ? '' : null" [disabled]="busy() !== null" (click)="dialog.set(null)">Vazgeç</button>
+                <button type="button" class="btn" [class.btn-primary]="kind !== 'cancel' && kind !== 'remainder'" [class.btn-danger]="kind === 'cancel' || kind === 'remainder'" [disabled]="busy() !== null" [attr.aria-disabled]="kind === 'edit' && unchanged() ? 'true' : null" (click)="confirm()">
+                  @switch (kind) {
+                    @case ('edit') { {{ busy() ? 'Kaydediliyor…' : 'Kaydet' }} }
+                    @case ('start') { {{ busy() ? 'Hazırlanıyor…' : 'Hazırla' }} }
+                    @case ('hold') { {{ busy() ? 'Kaydediliyor…' : 'Beklemeye al' }} }
+                    @case ('ship') { {{ busy() ? 'Sevk ediliyor…' : 'Sevk et' }} }
+                    @case ('remainder') { {{ busy() ? 'İptal ediliyor…' : 'Kalanı iptal et' }} }
+                    @default { {{ busy() ? 'İptal ediliyor…' : 'Talebi iptal et' }} }
+                  }
+                </button>
+              </div>
+            </div>
+          </div>
+        }
+      }
+    }
+  }
+</main>

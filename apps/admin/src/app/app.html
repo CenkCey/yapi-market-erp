@@ -1,0 +1,40 @@
+<a class="skip-link" href="#main">Ana içeriğe geç</a>
+<header class="admin-bar">
+  <div class="brand">
+    <span class="brand-mark" aria-hidden="true">
+      <svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round">
+        <path d="M4 14v-2a8 8 0 0116 0v2" /><rect x="3" y="13" width="4" height="7" rx="1.5" /><rect x="17" y="13" width="4" height="7" rx="1.5" />
+      </svg>
+    </span>
+    <span class="brand-text"><strong>Yapı Market</strong> <span class="muted">Destek Yönetimi</span></span>
+  </div>
+  <span class="realm-chip">SATICI HESABI</span>
+  @if (session.user(); as u) {
+    @if (!u.mustChangePassword) {
+      <nav aria-label="Ana"><a routerLink="/talepler" routerLinkActive="active" ariaCurrentWhenActive="page">Talepler</a></nav>
+    }
+  }
+  <div class="spacer"></div>
+  <app-theme-toggle />
+  @if (session.user(); as u) {
+    <details class="user-menu">
+      <summary>
+        <span class="user-name">{{ u.displayName }}</span>
+        <span class="user-role">Destek Uzmanı</span>
+      </summary>
+      <div class="menu-items">
+        @if (!u.mustChangePassword) {
+          <a routerLink="/sifre">Şifreyi değiştir</a>
+        }
+        <button type="button" (click)="signOut()">Çıkış</button>
+      </div>
+    </details>
+  }
+</header>
+@if (showScopeNote) {
+  <p class="scope-note">
+    Bu panelde mağaza verisi yoktur. Yalnızca destek talepleri görünür.
+    <button type="button" class="link-btn" (click)="noteHidden.set(true)">Gizle</button>
+  </p>
+}
+<main id="main"><router-outlet /></main>
